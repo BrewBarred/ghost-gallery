@@ -1,14 +1,23 @@
 # Installing Ghost Gallery at `ghost-server.nz/gallery/`
 
-**TL;DR** (≈15 minutes): clone into `~/docker/ghost-gallery` → install the API's one dependency → create the `ghost_gallery` database →
-paste the compose snippet and start it → add the **route** and the **tile** in the admin portal → link people's Ghost Vault folders → run the checks.
+**TL;DR** (≈20 minutes): check the hub loads new routes → clone into `~/docker/ghost-gallery` → install the API's one dependency →
+create the `ghost_gallery` database → paste the compose snippet and start it → add the **route** and the **tile** in the admin portal →
+add the `ghost.gallery` proxy host (a redirect) and its DNS name → run the checks → optionally link people's Ghost Vault folders.
 
 It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`): a static nginx front
 (`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost Hub tokens.
 
-> **One difference from other services:** open the gallery over **HTTPS** only. Browsers allow folder access, the big local
-> cache and the service worker only on secure pages, so `http://ghost.gallery` would be view-only. The tile points at
-> `https://ghost-server.nz/gallery/` both outside **and** at home, and there is no `ghost.gallery` LAN name.
+> **One difference from other services:** the gallery must run over **HTTPS** (browsers allow folder access, the big local cache and
+> the service worker only on secure pages). The LAN name `http://ghost.gallery` therefore *redirects* to
+> `https://ghost-server.nz/gallery/` (keeping the path and `?token=`) instead of serving the app over plain http (§6b).
+
+## 0. Check the hub can load new routes
+```sh
+docker exec ghost-hub nginx -t
+```
+If it reports `duplicate location "/fetch/"` (ghost-hub known issue 1), new routes are never loaded. Fix it first: admin portal →
+Routes → delete the `/fetch/` route → Save (the hand-written `/fetch` block in the hub's `nginx.conf` keeps serving it), then run
+`nginx -t` again. Don't restart `ghost-hub` while it fails.
 
 ## 1. Put the code on the server
 ```sh
@@ -79,13 +88,32 @@ Save → "Live on the hub". Command-line alternative: add the object to `ghost-h
 | Field | Value |
 |---|---|
 | name / desc | `Ghost-Gallery` / `Your photos, where they already live` |
-| href | `https://ghost-server.nz/gallery/` |
-| lanHref | `https://ghost-server.nz/gallery/` (the same: folder access needs HTTPS, so no `http://ghost.gallery`) |
+| href | `/gallery/` |
+| lanHref | `http://ghost.gallery` (redirects to the HTTPS address, §6b) |
 | token | **on** |
 | icon | lucide `image` (or 🖼️) |
 
-At home this goes out through Cloudflare and back in. To keep it on the LAN, add an AdGuard DNS rewrite
-`ghost-server.nz → 10.69.69.11`: Nginx Proxy Manager already holds the `ghost-server.nz` certificate, so the padlock stays valid.
+## 6b. LAN name `ghost.gallery` (Nginx Proxy Manager + home DNS)
+Nginx Proxy Manager (`http://10.69.69.11:81`, or `/proxy/` on the hub as admin) → Hosts → Proxy Hosts → **Add Proxy Host**:
+- **Details:** Domain Names `ghost.gallery` · Scheme `http` · Forward Hostname/IP `ghost-gallery` · Forward Port `80` ·
+  Cache Assets off · Block Common Exploits on · Websockets Support off · Access List: Publicly Accessible.
+- **SSL:** none.
+- **Advanced → Custom Nginx Configuration:**
+  ```nginx
+  # Ghost Gallery needs HTTPS (folder access only works on secure pages), so the LAN name forwards to the
+  # HTTPS address, keeping the path and query string (the hub's ?token= sign-in hand-over survives).
+  location / {
+      return 302 https://ghost-server.nz/gallery$request_uri;
+  }
+  ```
+  (A `location /` in the Advanced box replaces Nginx Proxy Manager's own one, as in the hub's old advanced configs.)
+
+Home DNS: add `ghost.gallery → 10.69.69.11` where the other `ghost.*` names are defined (AdGuard Home `ghost-guard` → Filters → DNS
+rewrites).
+
+Optional, to keep the HTTPS traffic inside the house instead of going out through Cloudflare and back: a DNS rewrite
+`ghost-server.nz → 10.69.69.11` in the same place. Nginx Proxy Manager already holds the `ghost-server.nz` certificate, so the padlock
+stays valid.
 
 ## 7. Link people's Ghost Vault folders
 Until the admin-portal toggle exists (`docs/FOLLOW-UPS.md`), links are rows in `ghost_gallery.vault_links`. `vault_path` is relative
@@ -128,6 +156,7 @@ curl -s "$HUB?action=logout" -H "X-Session-Token: $T" >/dev/null
 ```
 Then in a browser (Chrome, Edge, Opera, or Brave with `brave://flags/#file-system-access-api` enabled):
 1. Sign in at `https://ghost-server.nz`, click the tile → the gallery opens, the address bar has no `?token=`, your name is top right.
+   At home, from `http://ghost.hub`, the tile goes to `http://ghost.gallery` and lands on the same HTTPS page, signed in.
 2. **Add a folder** → pick a folder of photos → thumbnails appear; open one, press `→`; rotate it (`R`) → a few seconds later the
    file on disk is rotated (lossless). Press `Ctrl+Z`… or open Info → **Undo**.
 3. Stop `ghost-web` briefly (it serves the hub's validate API) → reload → "Ghost Hub is unreachable" (503), not an open gallery.

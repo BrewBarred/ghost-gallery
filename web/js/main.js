@@ -26,7 +26,8 @@ const bootMsg = (msg, extra = null) => replaceKids(app, h('div.boot', h('div.log
 async function boot() {
   applyTheme();
   if (!window.isSecureContext) {
-    bootMsg('Ghost Gallery needs a secure (https) address to open your folders.', h('p', h('a.btn.primary', { href: 'https://ghost-server.nz/gallery/' }, 'Open https://ghost-server.nz/gallery/')));
+    const q = location.search;   // keep ?token= so the hub sign-in still works after the switch
+    bootMsg('Ghost Gallery needs a secure (https) address to open your folders.', h('p', h('a.btn.primary', { href: 'https://ghost-server.nz/gallery/' + q }, 'Open https://ghost-server.nz/gallery/')));
     return;
   }
   bootMsg('Signing in…');
