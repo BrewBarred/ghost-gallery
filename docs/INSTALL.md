@@ -1,0 +1,152 @@
+# Installing Ghost Gallery at `ghost-server.nz/gallery/`
+
+**TL;DR** (≈15 minutes): clone into `~/docker/ghost-gallery` → install the API's one dependency → create the `ghost_gallery` database →
+paste the compose snippet and start it → add the **route** and the **tile** in the admin portal → link people's Ghost Vault folders → run the checks.
+
+It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`): a static nginx front
+(`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost Hub tokens.
+
+> **One difference from other services:** open the gallery over **HTTPS** only. Browsers allow folder access, the big local
+> cache and the service worker only on secure pages, so `http://ghost.gallery` would be view-only. The tile points at
+> `https://ghost-server.nz/gallery/` both outside **and** at home, and there is no `ghost.gallery` LAN name.
+
+## 1. Put the code on the server
+```sh
+cd ~/docker
+git clone git@github.com:BrewBarred/ghost-gallery.git ghost-gallery     # or copy the folder over
+mkdir -p ghost-gallery/data && sudo chown 1000:1000 ghost-gallery/data
+```
+
+## 2. The API's dependency (once, and again whenever `api/package.json` changes)
+The API is plain Node except for `mysql2` (to read `vault_links`). Install it with a throw-away container, as uid 1000:
+```sh
+docker run --rm -u 1000:1000 -v ~/docker/ghost-gallery/api:/app -w /app node:24-alpine npm ci --omit=dev
+```
+
+## 3. Database: `ghost_gallery` and its MySQL user
+```sh
+# the password is a file, never a value in compose or git
+umask 077
+openssl rand -hex 24 | tr -d '\n' > ~/.ghost-secrets/db-ghost_gallery
+chown 1000:1000 ~/.ghost-secrets/db-ghost_gallery; chmod 600 ~/.ghost-secrets/db-ghost_gallery
+
+# check the type of ghost_hub.users.id (the foreign key must match it exactly; the script assumes INT)
+docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" ghost_hub -e "SHOW CREATE TABLE users\G"' | grep '`id`'
+
+# run the setup with the password filled in (bash builtins only, so the password never appears in a process list)
+cd ~/docker/ghost-gallery
+PW=$(cat ~/.ghost-secrets/db-ghost_gallery)
+while IFS= read -r line; do printf '%s\n' "${line//CHANGE_ME/$PW}"; done < deploy/mysql-setup.sql \
+  | docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'
+unset PW
+```
+If `id` is `INT UNSIGNED` or `BIGINT`, edit the `user_id` column in `deploy/mysql-setup.sql` to match before running it.
+
+## 4. Compose
+Paste `deploy/docker-compose.snippet.yml` under `services:` in `~/docker/docker-compose.yml`, then:
+```sh
+cd ~/docker && docker compose up -d ghost-gallery ghost-gallery-api
+docker ps --filter name=ghost-gallery --format '{{.Names}}  {{.Status}}'   # both (healthy) within ~30 s
+docker exec ghost-gallery nginx -t
+docker logs ghost-gallery-api | tail                                       # "Ghost Gallery API listening on 8080"
+```
+**Vault files and uid 1000.** The API runs as uid 1000 and mounts `/mnt/ghost-vault/users` read-write, so it can edit, move and
+trash linked people's vault photos. If File Browser created those folders as root, the gallery can read but not save there:
+```sh
+stat -c '%U:%G %n' /mnt/ghost-vault/users/*           # who owns each person's folder
+# if needed (per person, after checking nothing else depends on root ownership):
+# sudo chown -R 1000:1000 /mnt/ghost-vault/users/<name>
+```
+(See `docs/FOLLOW-UPS.md` → "Vault file ownership" for the longer-term fix.)
+
+## 5. Route (admin portal → Routes → Add)
+| Field | Value |
+|---|---|
+| path | `/gallery/` |
+| match / kind | prefix / proxy |
+| to | `http://ghost-gallery:80` |
+| send | `/` (strip the prefix) |
+| slash | on |
+| ws | off |
+| upload | blank (the hub's default 2000m lets people put files into their vault) |
+| outside | off |
+| note | `Ghost Gallery` |
+
+Save → "Live on the hub". Command-line alternative: add the object to `ghost-hub/routes/routes.json` and run
+`docker exec -u www-data ghost-php php /var/www/ghost-admin/private/routes-build.php` (ghost-hub `docs/ROUTES-AND-NGINX.md` §6).
+
+## 6. Tile (admin portal → Hub tiles → Add)
+| Field | Value |
+|---|---|
+| name / desc | `Ghost-Gallery` / `Your photos, where they already live` |
+| href | `https://ghost-server.nz/gallery/` |
+| lanHref | `https://ghost-server.nz/gallery/` (the same: folder access needs HTTPS, so no `http://ghost.gallery`) |
+| token | **on** |
+| icon | lucide `image` (or 🖼️) |
+
+At home this goes out through Cloudflare and back in. To keep it on the LAN, add an AdGuard DNS rewrite
+`ghost-server.nz → 10.69.69.11`: Nginx Proxy Manager already holds the `ghost-server.nz` certificate, so the padlock stays valid.
+
+## 7. Link people's Ghost Vault folders
+Until the admin-portal toggle exists (`docs/FOLLOW-UPS.md`), links are rows in `ghost_gallery.vault_links`. `vault_path` is relative
+to `/mnt/ghost-vault/users`:
+```sh
+docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' <<'SQL'
+INSERT INTO ghost_gallery.vault_links (user_id, vault_path)
+  SELECT id, 'Amy' FROM ghost_hub.users WHERE username = 'amy'
+  ON DUPLICATE KEY UPDATE vault_path = VALUES(vault_path), enabled = 1;
+SQL
+```
+The person sees **Ghost Vault** in the gallery's sidebar within a minute. `public/databases` (MySQL's data directory) is on the
+API's deny list and is never listed or served, even if a link points above it.
+
+## 8. Tell the admin portal (recommended)
+So that deleting a person in the portal shows "Ghost Gallery vault link: yes":
+```sh
+docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < ~/docker/ghost-gallery/deploy/mysql-portal-grants.sql
+```
+then in `ghost-admin/api/users.php`, inside `impact()` next to `mailer_impact()`:
+```php
+try { $out['gallery_vault_link'] = $one('SELECT COUNT(*) FROM ghost_gallery.vault_links WHERE user_id = ?', [$id]); }
+catch (Throwable $e) { /* grants not there yet */ }
+```
+and show `gallery_vault_link` in `users.js` the same way the mailer count is shown. The row itself is removed automatically
+(`ON DELETE CASCADE`), and no files are touched.
+
+## 9. Verify (on the server)
+```sh
+H=http://127.0.0.1:6565
+curl -sI $H/gallery        | head -3          # 301 -> /gallery/
+curl -sI $H/gallery/       | head -1          # 200
+curl -s  $H/gallery/api/health                # {"ok":true,"version":"0.1.0"}
+curl -sI $H/gallery/js/workers/codec.worker.js | grep -i content-security   # must include 'unsafe-eval' (HEIC codec, worker only)
+HUB=$H/php/ghost-hub/ghost_hub_api.php
+T=$(curl -s -X POST "$HUB?action=login" -H 'Content-Type: application/json' -d '{"username":"Ghost-Guest","password":""}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -si -X POST $H/gallery/api/session -H 'Content-Type: application/json' -d "{\"token\":\"$T\"}" | sed -n '1p;/^[Ss]et-[Cc]ookie/p'   # 200 + ghost_gallery=…; HttpOnly
+curl -s $H/gallery/api/me -H "Cookie: ghost_gallery=$T"                   # {"user":{…"is_guest":true},"vault":{"linked":false…}}
+curl -s "$HUB?action=logout" -H "X-Session-Token: $T" >/dev/null
+```
+Then in a browser (Chrome, Edge, Opera, or Brave with `brave://flags/#file-system-access-api` enabled):
+1. Sign in at `https://ghost-server.nz`, click the tile → the gallery opens, the address bar has no `?token=`, your name is top right.
+2. **Add a folder** → pick a folder of photos → thumbnails appear; open one, press `→`; rotate it (`R`) → a few seconds later the
+   file on disk is rotated (lossless). Press `Ctrl+Z`… or open Info → **Undo**.
+3. Stop `ghost-web` briefly (it serves the hub's validate API) → reload → "Ghost Hub is unreachable" (503), not an open gallery.
+
+## 10. Updating
+```sh
+cd ~/docker/ghost-gallery && git pull
+# only if api/package.json changed:
+docker run --rm -u 1000:1000 -v ~/docker/ghost-gallery/api:/app -w /app node:24-alpine npm ci --omit=dev
+docker restart ghost-gallery-api      # the front serves the new web/ files straight away (no restart needed)
+```
+Browsers pick up the new app on the next load (the service worker fetches app files network-first).
+
+## Troubleshooting
+| Symptom | Fix |
+|---|---|
+| "This browser can only view" banner | Firefox/Safari/iOS can't write to folders. Brave: enable `brave://flags/#file-system-access-api` and restart. |
+| Folders ask for permission every visit | In the permission prompt choose **Allow on every visit**, or install the gallery (browser menu → Install) — installed apps keep access. |
+| HEIC photos show "?" | `curl -I …/gallery/js/workers/codec.worker.js` must show the worker CSP with `'unsafe-eval' 'wasm-unsafe-eval'` (the `location =` block in `deploy/nginx.conf`). |
+| Ghost Vault missing in the sidebar | No `vault_links` row (or `enabled = 0`), or the API can't reach MySQL: `docker logs ghost-gallery-api`. Links are re-read within a minute. |
+| Vault photos can't be saved | Ownership: see step 4. |
+| Everything says 503 | The hub's validate API (ghost-web) is down; the gallery refuses to open without it, by design. |
