@@ -133,8 +133,9 @@ request for their own public address back inside the house (NAT hairpinning, gho
    and visitors outside use public DNS and don't see the rewrite.
 
 **Why there's no `ghost.gallery`:** a plain-http address can't open folders, so it could only forward to the address above; and
-`.gallery` is a real internet domain ending, so if that name ever missed your home DNS, the hub would send `?token=` to whoever owns
-`ghost.gallery` online. For a name to type at home anyway, see "Optional: a `ghost.gallery` shortcut" at the end.
+`ghost.gallery` is a registered domain belonging to someone else (in Dec 2026 it redirected to ghost.agency). The hub adds `?token=`
+to every `http://ghost.<letters>` link, so a tile pointing there would hand people's sign-in tokens to that site whenever home DNS
+missed the name. Never put it in a tile. If a tile ever linked there and was clicked, sign out of Ghost-Hub and back in (that ends the token).
 
 ## 9. Link people's Ghost Vault folders
 Until the admin-portal toggle exists (`docs/FOLLOW-UPS.md`), links are rows in `ghost_gallery.vault_links`. `vault_path` is relative
@@ -222,15 +223,3 @@ Browsers pick up the new app on the next load (the service worker fetches app fi
 | Everything says 503 | The hub's validate API (ghost-web) is down; the gallery refuses to open without it, by design. |
 | At home the gallery can't connect | `https://ghost-server.nz` isn't reachable from inside the house: the DNS rewrite in §8. |
 | "Ghost-Gallery is switched off for your account" | That person's switch is off: **Users** → their **Services** button → Ghost-Gallery on. |
-
-## Optional: a `ghost.gallery` shortcut
-Only if you want to type `ghost.gallery` at home. It forwards to the HTTPS address and never serves the app over plain http. Keep the
-tile's Address at home on `https://ghost-server.nz/gallery/`, so your sign-in token never goes to this name (see §8 for why).
-- Nginx Proxy Manager (`http://10.69.69.11:81`) → Hosts → Proxy Hosts → **Add Proxy Host**: Domain Names `ghost.gallery` · Scheme
-  `http` · Forward Hostname/IP `ghost-gallery` · Forward Port `80` · SSL: none · **Advanced** → Custom Nginx Configuration:
-  ```nginx
-  location / {
-      return 302 https://ghost-server.nz/gallery$request_uri;   # replaces NPM's own "location /"
-  }
-  ```
-- Home DNS: `ghost.gallery → 10.69.69.11`.

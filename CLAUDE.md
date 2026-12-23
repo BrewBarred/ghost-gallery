@@ -14,8 +14,8 @@ Ghost Hub sign-in, settings and Ghost Vault. One service in Eli's Ghost homelab;
 4. **No third-party services at runtime.** Everything the browser loads comes from this repo (`web/vendor/` for bundled code).
 5. **Relative URLs only** (`./api/…`, `./js/…`): the app lives at `/gallery/` on ghost-server.nz and the hub strips the prefix.
 6. **HTTPS only:** folder access needs a secure context. Tile: `href` `/gallery/`, `lanHref` `https://ghost-server.nz/gallery/` (home DNS
-   points `ghost-server.nz` at the server: `docs/INSTALL.md` §8). An optional `ghost.gallery` LAN name may only redirect (302) to the
-   https address, and tiles never link it (`.gallery` is a public TLD) — never serve the app itself over plain http.
+   points `ghost-server.nz` at the server: `docs/INSTALL.md` §8). No `ghost.gallery` LAN name: that domain belongs to someone else, and
+   the hub sends `?token=` to any `http://ghost.<letters>` link. Never serve the app itself over plain http.
 7. **CSP:** page `script-src 'self' 'wasm-unsafe-eval'` (no inline scripts or style attributes — set styles through `el.style`).
    Only `js/workers/codec.worker.js` also gets `'unsafe-eval'` (the HEIC codec needs it); keep it confined to that worker.
 8. **Hub tokens are credentials** (ghost-hub contract): validated server-side, own `ghost_gallery` cookie, 503 when the hub is down,
