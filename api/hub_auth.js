@@ -11,9 +11,18 @@
  *        validate with the hub (cached for HUB_REVALIDATE_SECONDS, so logout / disable / expiry take effect within that time)
  *   3. else not signed in -> send the visitor to the hub's sign-in page.
  * The "session" is the hub token itself: nothing to store, survives restarts, and revocation at the hub is honoured.
+ *
+ * Ghost Gallery addition (not in the ghost-hub template): validate asks for this service by its key (HUB_SERVICE_KEY), and a person
+ * switched off for it on the admin portal's Users page makes validate() throw HubBlocked (ghost-hub docs/SERVICE-ADMIN.md §3).
  */
 
 const HUB_VALIDATE_URL = process.env.HUB_VALIDATE_URL || 'http://ghost-hub/php/ghost-hub/ghost_hub_api.php?action=validate';
+// The key on the portal's Services page. The hub answers {valid:false, reason:"blocked"} for someone switched off for it; a key the
+// portal doesn't know yet changes nothing. HUB_SERVICE_KEY="" leaves it out.
+const HUB_SERVICE_KEY = process.env.HUB_SERVICE_KEY ?? 'gallery';
+const VALIDATE_URL = HUB_SERVICE_KEY && !/[?&]service=/.test(HUB_VALIDATE_URL)
+  ? HUB_VALIDATE_URL + (HUB_VALIDATE_URL.includes('?') ? '&' : '?') + 'service=' + encodeURIComponent(HUB_SERVICE_KEY)
+  : HUB_VALIDATE_URL;
 const COOKIE_NAME = process.env.SERVICE_COOKIE || 'ghost_svc';                 // set to ghost_<yourservice>
 const REVALIDATE_MS = Number(process.env.HUB_REVALIDATE_SECONDS || 60) * 1000;
 const HUB_PUBLIC_URL = process.env.HUB_PUBLIC_URL || 'https://ghost-server.nz';
@@ -23,6 +32,7 @@ const COOKIE_MAX_AGE = 72 * 3600;                                               
 const TOKEN_RE = /^[0-9a-f]{64}$/;                                              // what the hub issues
 
 class HubUnreachable extends Error {}
+class HubBlocked extends Error {}                                               // signed in at the hub, but switched off for this service
 
 const cache = new Map();                                                        // token -> { user, at }
 
@@ -37,21 +47,25 @@ function normaliseUser(u) {
   };
 }
 
-/** user | null (token not valid). Throws HubUnreachable if the hub can't be asked (fail closed). */
+/** user | null (token not valid). Throws HubUnreachable if the hub can't be asked (fail closed), HubBlocked if switched off here. */
 async function validate(token) {
   if (typeof token !== 'string' || !TOKEN_RE.test(token)) return null;
   const hit = cache.get(token);
   if (hit && Date.now() - hit.at < REVALIDATE_MS) return hit.user;
   let res;
   try {
-    res = await fetch(HUB_VALIDATE_URL, { headers: { 'X-Session-Token': token }, signal: AbortSignal.timeout(3000) });
+    res = await fetch(VALIDATE_URL, { headers: { 'X-Session-Token': token }, signal: AbortSignal.timeout(3000) });
   } catch (e) {
     throw new HubUnreachable(e.message);
   }
   if (!res.ok) throw new HubUnreachable('hub answered HTTP ' + res.status);
   const body = await res.json().catch(() => null);
   if (!body) throw new HubUnreachable('hub reply was not JSON');
-  if (!body.valid) { cache.delete(token); return null; }
+  if (!body.valid) {
+    cache.delete(token);
+    if (body.reason === 'blocked') throw new HubBlocked('switched off for ' + HUB_SERVICE_KEY);
+    return null;
+  }
   if (cache.size > 1000) cache.clear();                                         // keep memory bounded
   const user = normaliseUser(body.user);
   cache.set(token, { user, at: Date.now() });
@@ -132,4 +146,4 @@ function hubLoginUrl(req) {
   return (outside ? HUB_PUBLIC_URL : HUB_LAN_URL) + '/login';
 }
 
-module.exports = { authenticate, currentUser, exchange, isJson, validate, hubLoginUrl, clearCookieHeader, HubUnreachable, COOKIE_NAME };
+module.exports = { authenticate, currentUser, exchange, isJson, validate, hubLoginUrl, clearCookieHeader, HubUnreachable, HubBlocked, COOKIE_NAME };

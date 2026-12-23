@@ -51,7 +51,7 @@ Your photos never pass through the server, except Ghost Vault files, which live 
 | `web/js/ui/` | Grid, viewer, editor, Info panel, dialogs, shared state, DOM helpers |
 | `web/js/workers/codec.worker.js` | Decoding/encoding off the main thread |
 | `web/vendor/elheif/` | The HEIC codec (libheif + libde265 + kvazaar as WebAssembly) |
-| `api/` | `server.js` (sign-in, settings), `vault.js` (vault file API with path checks), `hub_auth.js` (from ghost-hub) |
+| `api/` | `server.js` (sign-in, settings), `vault.js` (vault file API with path checks), `hub_auth.js` (from ghost-hub, plus the per-service switch `&service=gallery`) |
 | `deploy/` | nginx config, compose snippet, MySQL setup |
 | `test/` | unit (formats), API, end-to-end (Chrome) tests and fixtures |
 

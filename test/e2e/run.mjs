@@ -386,6 +386,17 @@ try {
     await page.keyboard.press('Escape');
   });
 
+  await step('switched-off account sees a notice, not the gallery', async () => {
+    const c2 = await browser.newContext();
+    try {
+      const p2 = await c2.newPage();
+      await p2.goto(server.url + '?token=' + TOKENS.kim);
+      await p2.waitForSelector('.boot >> text=switched off for your account', { timeout: 10000 });
+      assert(!p2.url().includes('token='), 'token taken out of the address bar');
+      assert(await p2.$('.boot a.btn:has-text("Back to Ghost-Hub")'), 'link back to the hub');
+    } finally { await c2.close(); }
+  });
+
   await step('nothing left unsaved by accident', async () => {
     await jobsIdle();
     const pending = await G(() => window.__ghost.library.pendingIds().map((id) => { const r = window.__ghost.library.recipe(id); return id.split('|').pop() + ':' + r.state + ':' + (r.error || ''); }));

@@ -1,15 +1,16 @@
 # Installing Ghost Gallery at `ghost-server.nz/gallery/`
 
 **TL;DR** (≈20 minutes): check the hub loads new routes → clone into `~/docker/ghost-gallery` → install the API's one dependency →
-create the `ghost_gallery` database → paste the compose snippet and start it → add the **tile** (its dialog creates the route) in the
-admin portal → add the `ghost.gallery` proxy host (a redirect) and its DNS name → run the checks → optionally link Ghost Vault folders.
+create the `ghost_gallery` database → paste the compose snippet and start it → in the admin portal, add the **service** on the
+Services page, then its **tile** (which picks the service and makes the route) → add the `ghost.gallery` proxy host (a redirect) and
+its DNS name → run the checks → optionally link Ghost Vault folders.
 
 It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`): a static nginx front
 (`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost Hub tokens.
 
 > **One difference from other services:** the gallery must run over **HTTPS** (browsers allow folder access, the big local cache and
 > the service worker only on secure pages). The LAN name `http://ghost.gallery` therefore *redirects* to
-> `https://ghost-server.nz/gallery/` (keeping the path and `?token=`) instead of serving the app over plain http (§6).
+> `https://ghost-server.nz/gallery/` (keeping the path and `?token=`) instead of serving the app over plain http (§7).
 
 ## 0. Check the hub can load new routes
 ```sh
@@ -68,26 +69,41 @@ stat -c '%U:%G %n' /mnt/ghost-vault/users/*           # who owns each person's f
 ```
 (See `docs/FOLLOW-UPS.md` → "Vault file ownership" for the longer-term fix.)
 
-## 5. Tile and route (one dialog in ghost-admin)
-Admin portal → **Hub tiles** → in the section you want → **＋ Add tile**:
+## 5. Service (admin portal → Services)
+**Services** → **＋ Add service**:
 
 | Field | Value |
 |---|---|
-| Service this tile presents | leave it (None) |
+| Hub tile | `(no tile)`: the tile comes next and ties itself to the service |
 | Name | `Ghost-Gallery` |
+| Key | `gallery` (the same as `HUB_SERVICE_KEY` in the compose snippet) |
+| Admin API address | leave blank: the gallery has no accounts of its own |
+| Admin page address | leave blank |
+
+Click **Add service**. On its card, leave **Theme** on Default (the gallery doesn't use hub themes yet).
+
+Every person now has a Ghost-Gallery switch on the **Users** page (their **Services** button), on by default. Switched off, the hub
+hides the tile from them and the gallery turns them away within a minute (the API asks the hub with `&service=gallery`).
+
+## 6. Tile and route (admin portal → Hub tiles)
+**Hub tiles** → in the section you want → **＋ Add tile**:
+
+| Field | Value |
+|---|---|
+| Service this tile presents | `Ghost-Gallery`: fills in **Name** (`Ghost-Gallery`) and **Address at home** (`http://ghost.gallery/`) |
 | Description | `Your photos, where they already live` |
 | Link | `/gallery/` |
-| **Routing on the hub** (appears after typing the link) | ☑ Send /gallery/ to a service on the server · Where it goes `http://ghost-gallery:80` (filled in for you) · ☑ Remove /gallery/ before passing it on · ☑ Also send /gallery to /gallery/ · ☐ Live updates |
-| Address at home (optional) | `http://ghost.gallery` |
+| **Routing on the hub** (shows once the link is typed; the defaults are right) | ☑ Send /gallery/ to a service on the server · Where it goes `http://ghost-gallery:80` · ☑ Remove /gallery/ before passing it on · ☑ Also send /gallery to /gallery/ · ☐ Live updates |
 | Only on the home network | ☐ |
 | Sign people in to it (?token=) | ☑ |
 | Icon type / Icon | Lucide icon name / `image` |
 
-Click **Add tile**: the page saves the tile and its route by itself. Then open **Routes**: the banner should read
-"Live on the hub (version …)" and the list has `/gallery/ → http://ghost-gallery:80 (without /gallery) · /gallery → /gallery/ · tile: Ghost-Gallery`.
-If it stays on "Saved, waiting for the hub to load it…", see §0 (`docker logs ghost-hub` says why).
+Click **Add tile**: the page saves the tile, its route and the service's tile by itself. To check:
+- **Routes**: the banner reads "Live on the hub (version …)" and there's a `/gallery/` row ending in "tile: Ghost-Gallery".
+  If it stays on "Saved, waiting for the hub to load it…", see §0 (`docker logs ghost-hub` says why).
+- **Services**: the Ghost-Gallery card's "Tile:" line names the new tile instead of "none".
 
-## 6. LAN name `ghost.gallery` (Nginx Proxy Manager + home DNS)
+## 7. LAN name `ghost.gallery` (Nginx Proxy Manager + home DNS)
 Nginx Proxy Manager (`http://10.69.69.11:81`, or `/proxy/` on the hub as admin) → Hosts → Proxy Hosts → **Add Proxy Host**:
 - **Details:** Domain Names `ghost.gallery` · Scheme `http` · Forward Hostname/IP `ghost-gallery` · Forward Port `80` ·
   Cache Assets off · Block Common Exploits on · Websockets Support off · Access List: Publicly Accessible.
@@ -109,7 +125,7 @@ Optional, to keep the HTTPS traffic inside the house instead of going out throug
 `ghost-server.nz → 10.69.69.11` in the same place. Nginx Proxy Manager already holds the `ghost-server.nz` certificate, so the padlock
 stays valid.
 
-## 7. Link people's Ghost Vault folders
+## 8. Link people's Ghost Vault folders
 Until the admin-portal toggle exists (`docs/FOLLOW-UPS.md`), links are rows in `ghost_gallery.vault_links`. `vault_path` is relative
 to `/mnt/ghost-vault/users`:
 ```sh
@@ -122,7 +138,7 @@ SQL
 The person sees **Ghost Vault** in the gallery's sidebar within a minute. `public/databases` (MySQL's data directory) is on the
 API's deny list and is never listed or served, even if a link points above it.
 
-## 8. Tell the admin portal (recommended)
+## 9. Tell the admin portal (recommended)
 So that deleting a person in the portal shows "Ghost Gallery vault link: yes":
 ```sh
 docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < ~/docker/ghost-gallery/deploy/mysql-portal-grants.sql
@@ -135,7 +151,7 @@ catch (Throwable $e) { /* grants not there yet */ }
 and show `gallery_vault_link` in `users.js` the same way the mailer count is shown. The row itself is removed automatically
 (`ON DELETE CASCADE`), and no files are touched.
 
-## 9. Verify (on the server)
+## 10. Verify (on the server)
 ```sh
 H=http://127.0.0.1:6565
 curl -sI $H/gallery        | head -3          # 301 -> /gallery/
@@ -153,9 +169,11 @@ Then in a browser (Chrome, Edge, Opera, or Brave with `brave://flags/#file-syste
    At home, from `http://ghost.hub`, the tile goes to `http://ghost.gallery` and lands on the same HTTPS page, signed in.
 2. **Add a folder** → pick a folder of photos → thumbnails appear; open one, press `→`; rotate it (`R`) → a few seconds later the
    file on disk is rotated (lossless). Press `Ctrl+Z`… or open Info → **Undo**.
-3. Stop `ghost-web` briefly (it serves the hub's validate API) → reload → "Ghost Hub is unreachable" (503), not an open gallery.
+3. Stop `ghost-web` briefly (it serves the hub's validate API) → reload → "Ghost-Hub is unreachable" (503), not an open gallery.
+4. **Users** → a test account → **Services** → switch Ghost-Gallery off → within a minute that person's gallery says it's switched off
+   for their account, and their hub has no Ghost-Gallery tile. Switch it back on.
 
-## 10. Updating
+## 11. Updating
 ```sh
 cd ~/docker/ghost-gallery && git pull
 # only if api/package.json changed:
@@ -173,3 +191,4 @@ Browsers pick up the new app on the next load (the service worker fetches app fi
 | Ghost Vault missing in the sidebar | No `vault_links` row (or `enabled = 0`), or the API can't reach MySQL: `docker logs ghost-gallery-api`. Links are re-read within a minute. |
 | Vault photos can't be saved | Ownership: see step 4. |
 | Everything says 503 | The hub's validate API (ghost-web) is down; the gallery refuses to open without it, by design. |
+| "Ghost-Gallery is switched off for your account" | That person's switch is off: **Users** → their **Services** button → Ghost-Gallery on. |

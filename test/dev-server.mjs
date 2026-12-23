@@ -16,12 +16,16 @@ export const TOKENS = {
   eli: '1'.repeat(64),     // user 7, admin, has a vault link
   guest: '2'.repeat(64),   // Ghost-Guest
   sam: '4'.repeat(64),     // user 9, no vault
+  kim: '5'.repeat(64),     // user 11, switched off for the gallery (portal → Users)
 };
 const USERS = {
   [TOKENS.eli]: { id: '7', username: 'eli', first_name: 'Eli', is_admin: '1' },
   [TOKENS.guest]: { id: 3, username: 'Ghost-Guest', first_name: 'Guest', is_admin: 0 },
   [TOKENS.sam]: { id: '9', username: 'sam', first_name: null, is_admin: '0' },
+  [TOKENS.kim]: { id: '11', username: 'kim', first_name: 'Kim', is_admin: '0' },
 };
+// people switched off per service key, like ghost_hub.service_access: validate&service=<key> answers {valid:false, reason:"blocked"}
+const SWITCHED_OFF = { gallery: new Set([TOKENS.kim]) };
 
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
 // The codec worker's own policy: the HEIC codec (Emscripten/embind) builds small functions at start-up, which needs 'unsafe-eval'.
@@ -47,9 +51,12 @@ export async function start({ port = 8765, vaultFixtures = null, hubDown = false
     const url = new URL(req.url, 'http://mock');
     if (state.hubDown) { res.writeHead(502); res.end('down'); return; }
     if (url.pathname === '/php/ghost-hub/ghost_hub_api.php' && url.searchParams.get('action') === 'validate') {
-      const user = USERS[req.headers['x-session-token']];
+      const token = req.headers['x-session-token'];
+      const user = USERS[token];
+      const svc = url.searchParams.get('service');
+      const off = !!(user && svc && SWITCHED_OFF[svc] && SWITCHED_OFF[svc].has(token));
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(user ? { valid: true, user } : { valid: false }));
+      res.end(JSON.stringify(!user ? { valid: false } : off ? { valid: false, reason: 'blocked' } : { valid: true, user }));
       return;
     }
     res.writeHead(404); res.end();

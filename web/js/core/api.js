@@ -4,6 +4,13 @@
 const API = './api';
 
 export class HubDown extends Error {}
+export class Blocked extends Error {}   // signed in at the hub, but switched off for the gallery on the admin portal's Users page
+
+// a 403 from the API that says the person is switched off for the gallery, as an error to show; null for any other 403
+async function blockedFrom(r) {
+  try { const b = await r.json(); return b.blocked ? new Blocked(b.error || 'Ghost-Gallery is switched off for your account.') : null; }
+  catch (e) { return null; }
+}
 
 export async function signIn() {
   const q = new URLSearchParams(location.search);
@@ -12,14 +19,17 @@ export async function signIn() {
     q.delete('token');
     const rest = q.toString();
     history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+    let s = null;
     try {
-      await fetch(API + '/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+      s = await fetch(API + '/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
     } catch (e) { /* /me below reports it */ }
+    if (s && s.status === 403) { const b = await blockedFrom(s); if (b) throw b; }   // not an older cookie's account instead
   }
   let r;
   try { r = await fetch(API + '/me', { credentials: 'same-origin', cache: 'no-store' }); } catch (e) { throw new HubDown('The gallery server is unreachable.'); }
   if (r.status === 401) return null;
-  if (r.status === 503) throw new HubDown('Ghost Hub is unreachable, try again shortly.');
+  if (r.status === 403) { const b = await blockedFrom(r); if (b) throw b; }
+  if (r.status === 503) throw new HubDown('Ghost-Hub is unreachable, try again shortly.');
   if (!r.ok) throw new HubDown('Sign-in check failed (HTTP ' + r.status + ').');
   return r.json();   // { user, vault: {linked, name}, version }
 }

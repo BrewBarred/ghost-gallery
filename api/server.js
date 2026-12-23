@@ -15,7 +15,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { currentUser, exchange, isJson, clearCookieHeader, HubUnreachable } = require('./hub_auth');
+const { currentUser, exchange, isJson, clearCookieHeader, HubUnreachable, HubBlocked } = require('./hub_auth');
 const vault = require('./vault');
 const { HttpError } = require('./errors');
 
@@ -102,7 +102,9 @@ const server = http.createServer(async (req, res) => {
 
     throw new HttpError(404, 'not found');
   } catch (e) {
-    if (e instanceof HubUnreachable) return send(503, { error: 'Ghost Hub is unreachable, try again shortly.' });   // fail closed
+    if (e instanceof HubUnreachable) return send(503, { error: 'Ghost-Hub is unreachable, try again shortly.' });   // fail closed
+    // switched off for Ghost-Gallery on the portal's Users page; the cookie stays, so switching back on works without a new sign-in
+    if (e instanceof HubBlocked) return send(403, { error: 'Ghost-Gallery is switched off for your account. Ask an admin if you need it.', blocked: true });
     if (e instanceof HttpError) return send(e.code, { error: e.message });
     console.error('error:', e && e.message);
     return send(500, { error: 'server error' });

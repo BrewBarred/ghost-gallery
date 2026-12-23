@@ -1,6 +1,6 @@
 // Ghost Gallery: start-up and the main screen (sidebar, top bar, grid, selection bar, status bar).
 import { h, icon, ibtn, btn, toast, modal, menu, confirmDialog, promptDialog, replaceKids } from './ui/dom.js';
-import { signIn, hubLoginUrl, HubDown, logout } from './core/api.js';
+import { signIn, hubLoginUrl, HubDown, Blocked, logout } from './core/api.js';
 import { openDb } from './core/idb.js';
 import { settings } from './core/settings.js';
 import { library } from './core/library.js';
@@ -33,10 +33,11 @@ async function boot() {
   bootMsg('Signing in…');
   let me;
   try { me = await signIn(); } catch (e) {
+    if (e instanceof Blocked) { bootMsg(e.message, h('p', h('a.btn.primary', { href: hubLoginUrl().replace(/\/login$/, '/') }, 'Back to Ghost-Hub'))); return; }
     bootMsg(e instanceof HubDown ? e.message : 'Something went wrong: ' + e.message, h('p', h('button.btn.primary', { type: 'button', on: { click: () => location.reload() } }, 'Try again')));
     return;
   }
-  if (!me) { bootMsg('Sign in with your Ghost Hub account to use the gallery.', h('p', h('a.btn.primary', { href: hubLoginUrl() }, 'Sign in at Ghost Hub'))); return; }
+  if (!me) { bootMsg('Sign in with your Ghost-Hub account to use the gallery.', h('p', h('a.btn.primary', { href: hubLoginUrl() }, 'Sign in at Ghost-Hub'))); return; }
   state.user = me.user; state.vault = me.vault; state.version = me.version;
   bootMsg('Opening your library…');
   await openDb('ghost-gallery-u' + me.user.id);
@@ -485,7 +486,7 @@ async function renderTrash() {
 function userMenu(anchor) {
   menu(anchor, [
     { label: `${state.user.username}${state.user.is_guest ? ' (guest: read-only settings)' : ''}`, icon: 'user', disabled: true, onClick: () => {} },
-    { label: 'Ghost Hub', icon: 'external', onClick: () => { location.href = hubLoginUrl().replace(/\/login$/, '/'); } },
+    { label: 'Ghost-Hub', icon: 'external', onClick: () => { location.href = hubLoginUrl().replace(/\/login$/, '/'); } },
     { label: 'Sign out of the gallery', icon: 'close', hint: 'your hub session stays', onClick: async () => { await logout(); location.reload(); } },
   ]);
 }

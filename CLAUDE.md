@@ -18,7 +18,8 @@ Ghost Hub sign-in, settings and Ghost Vault. One service in Eli's Ghost homelab;
 7. **CSP:** page `script-src 'self' 'wasm-unsafe-eval'` (no inline scripts or style attributes — set styles through `el.style`).
    Only `js/workers/codec.worker.js` also gets `'unsafe-eval'` (the HEIC codec needs it); keep it confined to that worker.
 8. **Hub tokens are credentials** (ghost-hub contract): validated server-side, own `ghost_gallery` cookie, 503 when the hub is down,
-   never logged. Data keyed by `user.id`; the guest can't store settings.
+   never logged. Data keyed by `user.id`; the guest can't store settings. Validate asks with `&service=gallery` (`HUB_SERVICE_KEY`,
+   the key on ghost-admin's Services page): someone switched off there gets 403 `{blocked:true}` and the page says so.
 9. **Vault API**: every path is checked lexically and after `realpath`; `VAULT_DENY` (default `public/databases`) is never listed or
    served. Don't loosen `api/vault.js` checks; extend `test/api/api.test.mjs` when changing it.
 

@@ -18,6 +18,10 @@ claim to be anyone by sending the header themselves.
 `https://ghost-server.nz/vault/` still work.
 
 ## 2. Vault sign-in through Ghost Hub, switched on per person by an admin
+> **Update (Dec 2026):** ghost-hub has since built per-service switches: tables `hub_services` + `ghost_hub.service_access` (rows =
+> people switched **off**), the portal's Services page, and `validate&service=<key>` (ghost-hub `docs/SERVICE-ADMIN.md` §3). Redo the
+> plan below on top of those when the vault work starts: don't create a second `service_access` table.
+
 **Goal (agreed).** No separate File Browser logins. An admin turns on "Ghost Vault" for a hub account in ghost-admin; that person
 then opens the vault from the hub without signing in again, and the gallery shows their vault automatically. A hub account alone
 (e.g. a new sign-up) never reaches the server's files without that admin consent. Turning it off cuts access within a minute.

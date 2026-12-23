@@ -42,6 +42,7 @@
       DATA_DIR: /data
       SERVICE_COOKIE: ghost_gallery                  # one cookie name per service: they all share the origin ghost-server.nz
       HUB_VALIDATE_URL: http://ghost-hub/php/ghost-hub/ghost_hub_api.php?action=validate
+      HUB_SERVICE_KEY: gallery                       # its key on the portal's Services page: people switched off there are refused
       # Ghost Vault links (table ghost_gallery.vault_links). The password is a FILE, never a value here.
       DB_HOST: ghost-mysql
       DB_USER: ghost_gallery

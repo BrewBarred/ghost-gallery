@@ -46,6 +46,18 @@ test('me: user + vault link', async () => {
   assert.equal((await get('/me', '')).status, 401);
 });
 
+test('access switch: someone switched off for the gallery is refused, everyone else is not', async () => {
+  // the mock hub only says "blocked" when the API asks with &service=gallery, so this also checks the API asks for itself
+  const kim = await login(TOKENS.kim);
+  assert.equal(kim.r.status, 403, 'token hand-over refused');
+  assert.equal((await kim.r.json()).blocked, true);
+  assert.equal(kim.cookie, '', 'no cookie set');
+  const old = await get('/me', 'ghost_gallery=' + TOKENS.kim);
+  assert.equal(old.status, 403, 'an existing cookie stops working too');
+  assert.equal((await get('/vault/walk?path=', 'ghost_gallery=' + TOKENS.kim)).status, 403);
+  assert.equal((await get('/me', eli.cookie)).status, 200, 'others unaffected');
+});
+
 test('settings: stored per user id, guest is read-only', async () => {
   const r = await fetch(API + '/settings', { method: 'PUT', headers: { Cookie: eli.cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { theme: 'dark' } }) });
   assert.equal(r.status, 200);
