@@ -18,6 +18,10 @@ claim to be anyone by sending the header themselves.
 `https://ghost-server.nz/vault/` still work.
 
 ## 2. Vault sign-in through Ghost Hub, switched on per person by an admin
+> **Decided (Eli, Dec 2026):** vault linking waits until the gallery is fully working, with its updates and bug fixes. Then: Ghost Vault
+> will create its accounts from Ghost-Hub sign-ins (token passing), so each person's vault folder is named after their Ghost-Hub
+> username. The gallery then links `/mnt/ghost-vault/users/<username>` by itself (and unlinks when the vault account goes), replacing
+> the hand-made `vault_links` rows: no manual linking per person.
 > **Update (Dec 2026):** ghost-hub has since built per-service switches: tables `hub_services` + `ghost_hub.service_access` (rows =
 > people switched **off**), the portal's Services page, and `validate&service=<key>` (ghost-hub `docs/SERVICE-ADMIN.md` §3). Redo the
 > plan below on top of those when the vault work starts: don't create a second `service_access` table.
