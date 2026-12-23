@@ -1,22 +1,22 @@
 # Installing Ghost Gallery at `ghost-server.nz/gallery/`
 
 **TL;DR** (≈20 minutes): check the hub loads new routes → clone into `~/docker/ghost-gallery` → install the API's one dependency →
-create the `ghost_gallery` database → paste the compose snippet and start it → add the **route** and the **tile** in the admin portal →
-add the `ghost.gallery` proxy host (a redirect) and its DNS name → run the checks → optionally link people's Ghost Vault folders.
+create the `ghost_gallery` database → paste the compose snippet and start it → add the **tile** (its dialog creates the route) in the
+admin portal → add the `ghost.gallery` proxy host (a redirect) and its DNS name → run the checks → optionally link Ghost Vault folders.
 
 It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`): a static nginx front
 (`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost Hub tokens.
 
 > **One difference from other services:** the gallery must run over **HTTPS** (browsers allow folder access, the big local cache and
 > the service worker only on secure pages). The LAN name `http://ghost.gallery` therefore *redirects* to
-> `https://ghost-server.nz/gallery/` (keeping the path and `?token=`) instead of serving the app over plain http (§6b).
+> `https://ghost-server.nz/gallery/` (keeping the path and `?token=`) instead of serving the app over plain http (§6).
 
 ## 0. Check the hub can load new routes
 ```sh
 docker exec ghost-hub nginx -t
 ```
 If it reports `duplicate location "/fetch/"` (ghost-hub known issue 1), new routes are never loaded. Fix it first: admin portal →
-Routes → delete the `/fetch/` route → Save (the hand-written `/fetch` block in the hub's `nginx.conf` keeps serving it), then run
+Routes → the `/fetch/` row → 🗑 → Delete (it saves by itself; the hand-written `/fetch` block in the hub's `nginx.conf` keeps serving it), then run
 `nginx -t` again. Don't restart `ghost-hub` while it fails.
 
 ## 1. Put the code on the server
@@ -68,32 +68,26 @@ stat -c '%U:%G %n' /mnt/ghost-vault/users/*           # who owns each person's f
 ```
 (See `docs/FOLLOW-UPS.md` → "Vault file ownership" for the longer-term fix.)
 
-## 5. Route (admin portal → Routes → Add)
+## 5. Tile and route (one dialog in ghost-admin)
+Admin portal → **Hub tiles** → in the section you want → **＋ Add tile**:
+
 | Field | Value |
 |---|---|
-| path | `/gallery/` |
-| match / kind | prefix / proxy |
-| to | `http://ghost-gallery:80` |
-| send | `/` (strip the prefix) |
-| slash | on |
-| ws | off |
-| upload | blank (the hub's default 2000m lets people put files into their vault) |
-| outside | off |
-| note | `Ghost Gallery` |
+| Service this tile presents | leave it (None) |
+| Name | `Ghost-Gallery` |
+| Description | `Your photos, where they already live` |
+| Link | `/gallery/` |
+| **Routing on the hub** (appears after typing the link) | ☑ Send /gallery/ to a service on the server · Where it goes `http://ghost-gallery:80` (filled in for you) · ☑ Remove /gallery/ before passing it on · ☑ Also send /gallery to /gallery/ · ☐ Live updates |
+| Address at home (optional) | `http://ghost.gallery` |
+| Only on the home network | ☐ |
+| Sign people in to it (?token=) | ☑ |
+| Icon type / Icon | Lucide icon name / `image` |
 
-Save → "Live on the hub". Command-line alternative: add the object to `ghost-hub/routes/routes.json` and run
-`docker exec -u www-data ghost-php php /var/www/ghost-admin/private/routes-build.php` (ghost-hub `docs/ROUTES-AND-NGINX.md` §6).
+Click **Add tile**: the page saves the tile and its route by itself. Then open **Routes**: the banner should read
+"Live on the hub (version …)" and the list has `/gallery/ → http://ghost-gallery:80 (without /gallery) · /gallery → /gallery/ · tile: Ghost-Gallery`.
+If it stays on "Saved, waiting for the hub to load it…", see §0 (`docker logs ghost-hub` says why).
 
-## 6. Tile (admin portal → Hub tiles → Add)
-| Field | Value |
-|---|---|
-| name / desc | `Ghost-Gallery` / `Your photos, where they already live` |
-| href | `/gallery/` |
-| lanHref | `http://ghost.gallery` (redirects to the HTTPS address, §6b) |
-| token | **on** |
-| icon | lucide `image` (or 🖼️) |
-
-## 6b. LAN name `ghost.gallery` (Nginx Proxy Manager + home DNS)
+## 6. LAN name `ghost.gallery` (Nginx Proxy Manager + home DNS)
 Nginx Proxy Manager (`http://10.69.69.11:81`, or `/proxy/` on the hub as admin) → Hosts → Proxy Hosts → **Add Proxy Host**:
 - **Details:** Domain Names `ghost.gallery` · Scheme `http` · Forward Hostname/IP `ghost-gallery` · Forward Port `80` ·
   Cache Assets off · Block Common Exploits on · Websockets Support off · Access List: Publicly Accessible.
