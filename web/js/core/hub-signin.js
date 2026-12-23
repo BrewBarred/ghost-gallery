@@ -1,5 +1,5 @@
 /**
- * Browser side of Ghost Hub sign-in, for a static page + API service. Copy into your page's JS.
+ * Browser side of Ghost-Hub sign-in, for a static page + API service. Copy into your page's JS.
  * Contract and background: docs/AUTH-AND-TOKENS.md.   Server side: exchange() / currentUser() in hub_auth.js (or the python/php twin).
  *
  * The hub opens your page as  <page>?token=<hub token>  (when the tile has "token": true). Static files can't read that, so:
@@ -39,7 +39,7 @@ function hubLoginUrl() {
 
 /* Usage, once at start-up:
  *   let user;
- *   try { user = await hubSignIn(); } catch (e) { showError('Ghost Hub is unreachable, try again shortly.'); return; }
+ *   try { user = await hubSignIn(); } catch (e) { showError('Ghost-Hub is unreachable, try again shortly.'); return; }
  *   if (!user) { location.href = hubLoginUrl(); return; }
  *   // key your own data by user.id, never by username
  */

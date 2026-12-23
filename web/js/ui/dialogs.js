@@ -292,9 +292,9 @@ export function settingsDialog({ onClearCache } = {}) {
       slider({ label: 'Thumbnail size', min: 90, max: 320, step: 10, value: s.get('tileSize'), format: (v) => v + ' px', onInput: (v) => s.set('tileSize', v) })),
     h('section', h('h3', 'Privacy'),
       check('forgetFoldersOnClose', 'Forget folder access when I close the gallery (use on shared computers; you\'ll reconnect folders each visit)'),
-      h('p.muted.small', 'Your photos never leave your device, except Ghost Vault files, which already live on the server. Settings sync to your Ghost-Hub account; folder access, cache and this device\'s limits do not.')),
+      h('p.muted.small', 'Your photos never leave your device, except Ghost-Vault files, which already live on the server. Settings sync to your Ghost-Hub account; folder access, cache and this device\'s limits do not.')),
     h('section', h('h3', 'About'),
-      h('p', 'Ghost Gallery ', h('span.muted', state.version || '')),
+      h('p', 'Ghost-Gallery ', h('span.muted', state.version || '')),
       h('p.muted.small', 'Built-in HEIC support: elheif (MIT), compiled from libheif and libde265 (LGPL-3.0) and kvazaar (BSD-3-Clause). Full notices: THIRD-PARTY-NOTICES.md in the source.')));
   modal({ title: 'Settings', body, wide: true, onClose: () => offUsage() });
 }

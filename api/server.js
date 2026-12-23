@@ -1,13 +1,13 @@
 'use strict';
 /**
- * Ghost Gallery API. Node 18+. Sign-in is Ghost Hub single sign-on (./hub_auth.js, a copy of ghost-hub's tested helper).
+ * Ghost-Gallery API. Node 18+. Sign-in is Ghost-Hub single sign-on (./hub_auth.js, a copy of ghost-hub's tested helper).
  *
  * The gallery itself runs in the browser and works on the person's own folders; this API only does what a browser can't:
  *   POST /api/session         the page hands over the ?token= it was opened with -> validated with the hub, our cookie is set
- *   GET  /api/me              who is signed in, plus whether they have a Ghost Vault folder linked
+ *   GET  /api/me              who is signed in, plus whether they have a Ghost-Vault folder linked
  *   POST /api/logout          forget this service's cookie (the hub session stays)
  *   GET  /api/settings        this person's settings (JSON), PUT to save them (not for the guest)
- *   /api/vault/...            the person's linked Ghost Vault folder (see vault.js)
+ *   /api/vault/...            the person's linked Ghost-Vault folder (see vault.js)
  *   GET  /api/health          for the Docker healthcheck (no sign-in)
  * Rules kept from the ghost-hub service contract: JSON-only writes, data keyed by the hub's numeric user id,
  * 503 (never "allow") when the hub can't be reached, nothing that can carry a token is ever logged.
@@ -112,6 +112,6 @@ const server = http.createServer(async (req, res) => {
 });
 server.requestTimeout = 0;            // vault uploads/downloads can be large; nginx enforces its own timeouts
 server.headersTimeout = 30000;
-server.listen(PORT, () => console.log('Ghost Gallery API listening on', PORT));
+server.listen(PORT, () => console.log('Ghost-Gallery API listening on', PORT));
 process.on('SIGTERM', () => server.close(() => process.exit(0)));   // node is PID 1 in the container: stop promptly
 module.exports = server;

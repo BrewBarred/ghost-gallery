@@ -1,4 +1,4 @@
-/* Ghost Gallery — one stylesheet, no inline styles (the page's CSP forbids them). */
+/* Ghost-Gallery — one stylesheet, no inline styles (the page's CSP forbids them). */
 :root, [data-theme="dark"] {
   --bg: #101217; --bg2: #161920; --bg3: #1d212a; --line: #2a2f3a; --fg: #e8eaf0; --fg2: #a8afbf; --muted: #7d8596;
   --accent: #8ab4ff; --accent-fg: #0b1220; --warn: #f2c14e; --danger: #ff6b6b; --ok: #5fd38d; --sel: #8ab4ff;

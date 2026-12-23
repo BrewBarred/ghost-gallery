@@ -1,12 +1,12 @@
 # Roadmap
 
-What is in this first build, and what comes next (phases from the design doc "Ghost Gallery — App Design & Review").
+What is in this first build, and what comes next (phases from the design doc "Ghost-Gallery — App Design & Review").
 
 ## Built (v0.1)
 | Area | What works |
 |---|---|
-| Sign-in | Ghost Hub tokens (SPA contract), own `ghost_gallery` cookie, 503 when the hub is down, guest is read-only for settings |
-| Sources | Any number of folders (File System Access API), read-only folders in other browsers, Ghost Vault through the API; persistent permission; overlap warning; "forget folder access on close" |
+| Sign-in | Ghost-Hub tokens (SPA contract), own `ghost_gallery` cookie, 503 when the hub is down, guest is read-only for settings |
+| Sources | Any number of folders (File System Access API), read-only folders in other browsers, Ghost-Vault through the API; persistent permission; overlap warning; "forget folder access on close" |
 | Views | All media (with per-gallery show/hide), folder tree per gallery (with/without subfolders), collections, smart views (recent, largest, videos, motion photos, HEIC, with location, no date, screenshots, edited-not-saved), trash |
 | Speed | Two-pass scan (names/sizes first, then dates), virtual grid with month headers, thumbnails visible-first then background, disk cache with a size slider (OPFS, LRU), viewer preloading ahead/behind with a memory slider, instant enlarged-thumbnail then sharp preview, full original when zooming in |
 | Search & sort | Name/folder text, `size>5mb`, `type:heic`, `year:2024`, `camera:samsung`; sort by date taken/modified, name, size, type, folder |
@@ -35,4 +35,4 @@ What is in this first build, and what comes next (phases from the design doc "Gh
 | Phones | **Android companion app**: QR pairing, auto-reconnect on Wi-Fi, edit on the phone, phone → PC transfers | design in the doc §10 |
 | Videos | Trim, rotate, convert (likely through a small PC helper app with ffmpeg) | viewing and organising already work |
 | Sync | Optional sync of tags, collections and recipes between devices through the API (kilobytes, never photos) | |
-| Ghost Vault | Admin toggle + hub-passed sign-in | `docs/FOLLOW-UPS.md` |
+| Ghost-Vault | Admin toggle + hub-passed sign-in | `docs/FOLLOW-UPS.md` |

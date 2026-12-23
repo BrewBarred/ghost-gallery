@@ -1,8 +1,8 @@
 'use strict';
 /**
- * Ghost Vault access for Ghost Gallery.
+ * Ghost-Vault access for Ghost-Gallery.
  *
- * A person can use their Ghost Vault folder as a gallery source once an admin has linked it (table ghost_gallery.vault_links,
+ * A person can use their Ghost-Vault folder as a gallery source once an admin has linked it (table ghost_gallery.vault_links,
  * see deploy/mysql-setup.sql). The API container mounts the vault's user folders at VAULT_ROOT and only ever touches the one
  * folder linked to the signed-in person. Every path the browser sends is relative to that folder and is checked twice:
  * lexically (no "..", absolute paths or control characters) and after resolving symlinks (the real path must stay inside).
@@ -224,7 +224,7 @@ function stamp() { return new Date().toISOString().replace(/[-:]/g, '').replace(
 
 async function handle(req, res, user, url, { send, readJson }) {
   const link = await linkFor(user);
-  if (!link) throw new HttpError(404, 'no Ghost Vault folder is linked to your account');
+  if (!link) throw new HttpError(404, 'no Ghost-Vault folder is linked to your account');
   const op = url.pathname.slice('/api/vault/'.length);
   const q = (k) => url.searchParams.get(k);
   const m = req.method;

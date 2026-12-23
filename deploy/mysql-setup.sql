@@ -1,4 +1,4 @@
--- Ghost Gallery database. Run once as root (docs/INSTALL.md step 2):
+-- Ghost-Gallery database. Run once as root (docs/INSTALL.md step 2):
 --   docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < deploy/mysql-setup.sql
 -- Before running: replace CHANGE_ME with the password you saved in ~/.ghost-secrets/db-ghost_gallery,
 -- and check that ghost_hub.users.id is INT (run: SHOW CREATE TABLE ghost_hub.users\G). If it is INT UNSIGNED or BIGINT,
@@ -11,9 +11,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ghost_gallery.* TO 'ghost_gallery'@'%';
 GRANT SELECT (id), REFERENCES ON ghost_hub.users TO 'ghost_gallery'@'%';
 FLUSH PRIVILEGES;
 
--- Which Ghost Vault folder each person may use as a gallery source.
+-- Which Ghost-Vault folder each person may use as a gallery source.
 -- vault_path is relative to /mnt/ghost-vault/users on the host (e.g. 'Amy' for /mnt/ghost-vault/users/Amy).
--- A person without a row (or with enabled = 0) simply doesn't see Ghost Vault in the gallery.
+-- A person without a row (or with enabled = 0) simply doesn't see Ghost-Vault in the gallery.
 -- Deleting the person in the admin portal deletes their row (ON DELETE CASCADE).
 CREATE TABLE IF NOT EXISTS ghost_gallery.vault_links (
   user_id    INT NOT NULL PRIMARY KEY,

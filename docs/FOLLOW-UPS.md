@@ -1,9 +1,9 @@
-# Follow-ups to circle back to (after Ghost Gallery is installed)
+# Follow-ups to circle back to (after Ghost-Gallery is installed)
 
 These were agreed to be done after the gallery itself is built. Each item says why, what to change, and how to check it.
 Order matters a little: do **1** first (it is a quick security fix), then **2–4** together (they replace `vault_links`).
 
-## 1. Close Ghost Vault's direct port (44444)
+## 1. Close Ghost-Vault's direct port (44444)
 **Why.** `ghost-vault` (File Browser) publishes `44444:80` on the host, so anyone on the LAN can reach File Browser directly,
 skipping Nginx Proxy Manager and the hub. Once File Browser trusts a sign-in header (item 2), that open port would let anyone
 claim to be anyone by sending the header themselves.
@@ -17,8 +17,8 @@ claim to be anyone by sending the header themselves.
 **Check.** `curl -sI http://10.69.69.11:44444` from another LAN machine fails to connect; `http://ghost.vault` and
 `https://ghost-server.nz/vault/` still work.
 
-## 2. Vault sign-in through Ghost Hub, switched on per person by an admin
-> **Decided (Eli, Dec 2026):** vault linking waits until the gallery is fully working, with its updates and bug fixes. Then: Ghost Vault
+## 2. Vault sign-in through Ghost-Hub, switched on per person by an admin
+> **Decided (Eli, Dec 2026):** vault linking waits until the gallery is fully working, with its updates and bug fixes. Then: Ghost-Vault
 > will create its accounts from Ghost-Hub sign-ins (token passing), so each person's vault folder is named after their Ghost-Hub
 > username. The gallery then links `/mnt/ghost-vault/users/<username>` by itself (and unlinks when the vault account goes), replacing
 > the hand-made `vault_links` rows: no manual linking per person.
@@ -26,7 +26,7 @@ claim to be anyone by sending the header themselves.
 > people switched **off**), the portal's Services page, and `validate&service=<key>` (ghost-hub `docs/SERVICE-ADMIN.md` §3). Redo the
 > plan below on top of those when the vault work starts: don't create a second `service_access` table.
 
-**Goal (agreed).** No separate File Browser logins. An admin turns on "Ghost Vault" for a hub account in ghost-admin; that person
+**Goal (agreed).** No separate File Browser logins. An admin turns on "Ghost-Vault" for a hub account in ghost-admin; that person
 then opens the vault from the hub without signing in again, and the gallery shows their vault automatically. A hub account alone
 (e.g. a new sign-up) never reaches the server's files without that admin consent. Turning it off cuts access within a minute.
 
@@ -41,7 +41,7 @@ then opens the vault from the hub without signing in again, and the gallery show
      FOREIGN KEY (user_id) REFERENCES ghost_hub.users(id) ON DELETE CASCADE
    );
    ```
-2. **ghost-admin**: a "Ghost Vault access" toggle (and optional folder name) on the Users page → `api/users.php` writes
+2. **ghost-admin**: a "Ghost-Vault access" toggle (and optional folder name) on the Users page → `api/users.php` writes
    `service_access`, audited like other user changes (`admin_audit`, action `service_access_set`).
 3. **A tiny check endpoint** for nginx `auth_request`, e.g. `ghost_hub_api.php?action=service_check&service=vault`: validates the hub
    token (from the `ghost_vault` cookie or `gh_session`), checks `service_access`, and answers `200` with header
@@ -54,7 +54,7 @@ then opens the vault from the hub without signing in again, and the gallery show
    `/srv/Ghost-vault/users/<folder>`. Check whether your File Browser version creates users automatically on first proxy sign-in;
    if not, the admin toggle (step 2) also creates the File Browser user through its API.
 6. **Tile**: Ghost-Vault tile `token: true` (so the hub hands the token over), same as other own services.
-7. **Ghost Gallery**: replace the `vault_links` lookup in `api/vault.js` (`lookup()`) with
+7. **Ghost-Gallery**: replace the `vault_links` lookup in `api/vault.js` (`lookup()`) with
    `SELECT folder, enabled FROM ghost_hub.service_access WHERE user_id = ? AND service = 'vault'` (folder defaulting to the
    username), with a column-level grant for `ghost_gallery`. Then `vault_links` can be dropped (migrate any rows first).
 
@@ -72,7 +72,7 @@ After items 1–2, make **every** outside path go through the hub check:
   endpoint using `X-Forwarded-For`/the hub's `AT_HOME` logic), or for everyone with access.
 - Gallery: nothing to change — its vault access already goes through its own API with hub sign-in.
 
-## 4. Ghost Gallery vault links → admin toggle
+## 4. Ghost-Gallery vault links → admin toggle
 Covered by item 2 step 7. Until then: `deploy/mysql-setup.sql` and `docs/INSTALL.md` §7.
 
 ## 5. Vault file ownership (uid 1000)

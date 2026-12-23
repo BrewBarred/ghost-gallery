@@ -1,7 +1,7 @@
-# Ghost Gallery: guide for Claude instances
+# Ghost-Gallery: guide for Claude instances
 
 A browser photo manager that edits photos **in place** in the person's own folders (File System Access API), plus a small API for
-Ghost Hub sign-in, settings and Ghost Vault. One service in Eli's Ghost homelab; the homelab's contract (`BrewBarred/ghost-hub` →
+Ghost-Hub sign-in, settings and Ghost-Vault. One service in Eli's Ghost homelab; the homelab's contract (`BrewBarred/ghost-hub` →
 `CLAUDE.md`, `docs/ADD-A-SERVICE.md`, `docs/AUTH-AND-TOKENS.md`) applies in full. Gallery-specific rules below.
 
 ## Non-negotiables
@@ -32,6 +32,9 @@ Code map: `README.md`.
 ## Tests (run before committing)
 ```sh
 python3 test/make-fixtures.py test/fixtures/generated   # once
-node --test test/unit/*.test.mjs && node --test test/api/*.test.mjs && node test/e2e/run.mjs
+node --test test/unit/*.test.mjs && node --test test/api/*.test.mjs && node test/e2e/run.mjs && node test/nginx/run.mjs
 ```
-The e2e suite drives real Chrome against `test/dev-server.mjs` (mock hub + real API + a front that sends the production CSP).
+The e2e suite drives real Chrome against `test/dev-server.mjs` (mock hub + real API + a Node front that sends the production CSP).
+The Node front is not nginx: `test/nginx/run.mjs` runs the real `deploy/nginx.conf` (as the official image includes it, behind a copy of
+the hub's `/gallery/` route) and checks every file's type and headers, then boots the app in Chrome through it. It skips when nginx
+isn't installed (`apt-get install nginx-light`); install it rather than skip when you change `deploy/nginx.conf`.

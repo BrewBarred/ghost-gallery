@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Ghost Gallery: a browser photo manager that works on photos where they live",
+  "description": "Ghost-Gallery: a browser photo manager that works on photos where they live",
   "scripts": {
     "fixtures": "python3 test/make-fixtures.py test/fixtures/generated",
     "test:unit": "node --test test/unit/*.test.mjs",
     "test:api": "node --test test/api/*.test.mjs",
     "test:e2e": "node test/e2e/run.mjs",
-    "test": "npm run test:unit && npm run test:api && npm run test:e2e"
+    "test:nginx": "node test/nginx/run.mjs",
+    "test": "npm run test:unit && npm run test:api && npm run test:e2e && npm run test:nginx"
   }
 }

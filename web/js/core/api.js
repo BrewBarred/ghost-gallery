@@ -1,4 +1,4 @@
-// Talking to the Ghost Gallery API (relative URLs: the app lives under /gallery/ on ghost-server.nz).
+// Talking to the Ghost-Gallery API (relative URLs: the app lives under /gallery/ on ghost-server.nz).
 // Sign-in follows the ghost-hub SPA contract (hub-sso/spa-snippet.js): take ?token= out of the address bar, hand it to our API once,
 // then ask /api/me. The token is never stored by the page itself; the API keeps it in an HttpOnly cookie.
 const API = './api';

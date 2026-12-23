@@ -1,12 +1,12 @@
-# Installing Ghost Gallery at `ghost-server.nz/gallery/`
+# Installing Ghost-Gallery at `ghost-server.nz/gallery/`
 
 **TL;DR** (≈20 minutes): check the hub loads new routes → clone into `~/docker/ghost-gallery` → install the API's one dependency →
 create the `ghost_gallery` database → paste the compose snippet and start it → in the admin portal, add the **service** (Services),
 its **route** (Routes), then its **tile** (Hub tiles), which picks both → make `ghost-server.nz` reachable at home (one DNS rewrite,
-if your router can't loop back) → optionally link Ghost Vault folders → run the checks.
+if your router can't loop back) → optionally link Ghost-Vault folders → run the checks.
 
 It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`): a static nginx front
-(`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost Hub tokens.
+(`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost-Hub tokens.
 
 > **One difference from other services:** the gallery must run over **HTTPS** (browsers allow folder access, the big local cache and
 > the service worker only on secure pages), so it has no plain-http `ghost.gallery` address: at home too, its tile opens
@@ -59,7 +59,7 @@ Paste `deploy/docker-compose.snippet.yml` under `services:` in `~/docker/docker-
 cd ~/docker && docker compose up -d ghost-gallery ghost-gallery-api
 docker ps --filter name=ghost-gallery --format '{{.Names}}  {{.Status}}'   # both (healthy) within ~30 s
 docker exec ghost-gallery nginx -t
-docker logs ghost-gallery-api | tail                                       # "Ghost Gallery API listening on 8080"
+docker logs ghost-gallery-api | tail                                       # "Ghost-Gallery API listening on 8080"
 ```
 **Vault files and uid 1000.** The API runs as uid 1000 and mounts `/mnt/ghost-vault/users` read-write, so it can edit, move and
 trash linked people's vault photos. If File Browser created those folders as root, the gallery can read but not save there:
@@ -146,7 +146,7 @@ plus the DNS rewrite `ghost.gallery → 10.69.69.11`. Check from the server:
 The public `ghost.gallery` belongs to someone else (Dec 2026: it redirects to ghost.agency), so this name only works where AdGuard
 answers it, and a tile linking it relies on that for the `?token=` it carries.
 
-## 9. Link people's Ghost Vault folders
+## 9. Link people's Ghost-Vault folders
 On hold: Eli is waiting until the gallery is fully working, then linking becomes automatic by Ghost-Hub username (`docs/FOLLOW-UPS.md` §2).
 The manual way, for reference:
 Until the admin-portal toggle exists (`docs/FOLLOW-UPS.md`), links are rows in `ghost_gallery.vault_links`. `vault_path` is relative
@@ -163,7 +163,7 @@ INSERT INTO ghost_gallery.vault_links (user_id, vault_path)
   ON DUPLICATE KEY UPDATE vault_path = VALUES(vault_path), enabled = 1;
 SQL
 ```
-The person sees **Ghost Vault** in the gallery's sidebar within a minute. If their folder belongs to root
+The person sees **Ghost-Vault** in the gallery's sidebar within a minute. If their folder belongs to root
 (`stat -c '%U:%G %n' /mnt/ghost-vault/users/*`), the gallery shows the photos but can't save edits there: see step 4.
 To remove a link: `… -e "DELETE FROM ghost_gallery.vault_links WHERE user_id = <id>"`. `public/databases` (MySQL's data directory)
 is on the API's deny list and is never listed or served, even if a link points above it.
@@ -197,6 +197,7 @@ if (i.gallery_vault) lines.push('their Ghost-Gallery link to their Ghost-Vault f
 H=http://127.0.0.1:6565
 curl -sI $H/gallery        | head -3          # 301 -> /gallery/
 curl -sI $H/gallery/       | head -1          # 200
+curl -sI $H/gallery/       | grep -i '^content-type'                    # text/html (anything else: the page downloads as a file)
 curl -s  $H/gallery/api/health                # {"ok":true,"version":"0.1.0"}
 curl -sI $H/gallery/js/workers/codec.worker.js | grep -i content-security   # must include 'unsafe-eval' (HEIC codec, worker only)
 HUB=$H/php/ghost-hub/ghost_hub_api.php
@@ -231,7 +232,7 @@ Browsers pick up the new app on the next load (the service worker fetches app fi
 | "This browser can only view" banner | Firefox/Safari/iOS can't write to folders. Brave: enable `brave://flags/#file-system-access-api` and restart. |
 | Folders ask for permission every visit | In the permission prompt choose **Allow on every visit**, or install the gallery (browser menu → Install) — installed apps keep access. |
 | HEIC photos show "?" | `curl -I …/gallery/js/workers/codec.worker.js` must show the worker CSP with `'unsafe-eval' 'wasm-unsafe-eval'` (the `location =` block in `deploy/nginx.conf`). |
-| Ghost Vault missing in the sidebar | No `vault_links` row (or `enabled = 0`), or the API can't reach MySQL: `docker logs ghost-gallery-api`. Links are re-read within a minute. |
+| Ghost-Vault missing in the sidebar | No `vault_links` row (or `enabled = 0`), or the API can't reach MySQL: `docker logs ghost-gallery-api`. Links are re-read within a minute. |
 | Vault photos can't be saved | Ownership: see step 4. |
 | Everything says 503 | The hub's validate API (ghost-web) is down; the gallery refuses to open without it, by design. |
 | At home the gallery can't connect | `https://ghost-server.nz` isn't reachable from inside the house: the DNS rewrite in §8a. |

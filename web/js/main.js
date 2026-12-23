@@ -1,4 +1,4 @@
-// Ghost Gallery: start-up and the main screen (sidebar, top bar, grid, selection bar, status bar).
+// Ghost-Gallery: start-up and the main screen (sidebar, top bar, grid, selection bar, status bar).
 import { h, icon, ibtn, btn, toast, modal, menu, confirmDialog, promptDialog, replaceKids } from './ui/dom.js';
 import { signIn, hubLoginUrl, HubDown, Blocked, logout } from './core/api.js';
 import { openDb } from './core/idb.js';
@@ -20,14 +20,14 @@ import { fmtBytes, fmtCount, debounce, throttle, downloadBlob, splitPath } from 
 import { fileOf } from './core/media.js';
 
 const app = document.getElementById('app');
-const bootMsg = (msg, extra = null) => replaceKids(app, h('div.boot', h('div.logo', icon('image')), h('h1', 'Ghost Gallery'), h('p', msg), extra));
+const bootMsg = (msg, extra = null) => replaceKids(app, h('div.boot', h('div.logo', icon('image')), h('h1', 'Ghost-Gallery'), h('p', msg), extra));
 
 // --------------------------------------------------------------------------------------------------------------------------------
 async function boot() {
   applyTheme();
   if (!window.isSecureContext) {
     const q = location.search;   // keep ?token= so the hub sign-in still works after the switch
-    bootMsg('Ghost Gallery needs a secure (https) address to open your folders.', h('p', h('a.btn.primary', { href: 'https://ghost-server.nz/gallery/' + q }, 'Open https://ghost-server.nz/gallery/')));
+    bootMsg('Ghost-Gallery needs a secure (https) address to open your folders.', h('p', h('a.btn.primary', { href: 'https://ghost-server.nz/gallery/' + q }, 'Open https://ghost-server.nz/gallery/')));
     return;
   }
   bootMsg('Signing in…');
@@ -105,7 +105,7 @@ function buildShell() {
   const userBtn = h('button.user-btn', { type: 'button', on: { click: (e) => userMenu(e.currentTarget) } }, icon('user'), h('span', state.user.first_name || state.user.username));
   const top = h('header.topbar',
     ibtn('menu', 'Show or hide the sidebar', () => document.body.classList.toggle('rail-open'), 'rail-toggle'),
-    h('div.brand', icon('image'), h('span', 'Ghost Gallery')),
+    h('div.brand', icon('image'), h('span', 'Ghost-Gallery')),
     h('div.searchbox', icon('search'), ui.search),
     h('div.top-actions', ui.sort, ui.sortDir,
       ibtn('select', 'Select', () => { state.selectMode = !state.selectMode; if (!state.selectMode) state.clearSelection(); renderSelbar(); }),

@@ -1,4 +1,4 @@
-// API tests: hub sign-in contract, settings, and the Ghost Vault file API's safety checks.
+// API tests: hub sign-in contract, settings, and the Ghost-Vault file API's safety checks.
 // Runs the real api/server.js against a mock hub (test/dev-server.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';

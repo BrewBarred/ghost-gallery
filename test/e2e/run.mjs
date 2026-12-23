@@ -1,5 +1,5 @@
 // End-to-end tests in a real Chrome: sign-in, adding folders, scanning, thumbnails, viewer, edits written to disk, metadata,
-// HEIC conversion, moves, collections, trash, Ghost Vault. Photos live in the browser's private file system (OPFS), which
+// HEIC conversion, moves, collections, trash, Ghost-Vault. Photos live in the browser's private file system (OPFS), which
 // behaves like a folder picked with the folder picker (the picker itself can't be automated).
 // usage: node test/e2e/run.mjs [--headed] [--only=name]
 import fs from 'node:fs';
@@ -359,12 +359,12 @@ try {
     await page.click('button.nav:has-text("All media")');
   });
 
-  await step('Ghost Vault: scan, view, rename', async () => {
+  await step('Ghost-Vault: scan, view, rename', async () => {
     await G(() => window.__ghost.rescan('vault'));
     await waitFor(() => [...window.__ghost.library.items.values()].filter((i) => i.src === 'vault').length === 4, null, { msg: 'vault items' });
     const ids = await G(() => [...window.__ghost.library.items.values()].filter((i) => i.src === 'vault').map((i) => i.path));
     assert(!ids.some((p) => p.includes('databases')), 'deny-listed folder never shown');
-    await page.click('.src-row button.nav:has-text("Ghost Vault")');
+    await page.click('.src-row button.nav:has-text("Ghost-Vault")');
     await waitFor(() => document.querySelectorAll('.tile.loaded').length >= 4, null, { msg: 'vault thumbnails', timeout: 30000 });
     const id = 'vault|Camera/IMG_1000.jpg';
     await G((id) => window.__ghost.jobs.add('rename', [id], { names: { [id]: 'Renamed.jpg' } }), id);

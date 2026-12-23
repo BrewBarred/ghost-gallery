@@ -1,5 +1,5 @@
 // Local stand-in for the production setup, for development and the automated tests:
-//   mock Ghost Hub (validate API)  ->  the real API (api/server.js)  <-  a static server that mimics the nginx front + the hub's /gallery/ prefix.
+//   mock Ghost-Hub (validate API)  ->  the real API (api/server.js)  <-  a static server that mimics the nginx front + the hub's /gallery/ prefix.
 // usage: node test/dev-server.mjs [port]      then open http://localhost:<port>/gallery/?token=1111...1111 (64 ones)
 // The static server sends the same Content-Security-Policy as deploy/nginx.conf, so CSP problems show up here too.
 import http from 'node:http';
@@ -113,6 +113,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const fixtures = path.join(ROOT, 'test', 'fixtures', 'generated');
   const vault = fs.existsSync(fixtures) ? fs.readdirSync(fixtures).filter((f) => /^IMG_10(0|1)\d\.jpg$/.test(f)).map((f) => path.join(fixtures, f)) : [];
   const s = await start({ port, vaultFixtures: vault });
-  console.log(`Ghost Gallery dev server: ${s.url}?token=${TOKENS.eli}`);
+  console.log(`Ghost-Gallery dev server: ${s.url}?token=${TOKENS.eli}`);
   process.on('SIGINT', async () => { await s.stop(); process.exit(0); });
 }

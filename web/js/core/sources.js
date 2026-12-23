@@ -1,5 +1,5 @@
 // Sources = places photos live: folders on this device (File System Access API), a folder picked read-only (browsers without
-// that API), or the person's Ghost Vault folder (through our API). Every source offers the same small set of file operations,
+// that API), or the person's Ghost-Vault folder (through our API). Every source offers the same small set of file operations,
 // with paths relative to the source's root and '/' as separator.
 import { get as idbGet, getAll, put, del } from './idb.js';
 import { vault } from './api.js';
@@ -157,7 +157,7 @@ for (const m of ['writeFile', 'mkdir', 'remove', 'move', 'trash', 'purge']) {
   PickedSource.prototype[m] = async () => { throw new SourceError('This folder was opened read-only. Use Chrome, Edge or Brave (with its setting on) to save changes.', 'readonly'); };
 }
 
-// --- Ghost Vault --------------------------------------------------------------------------------------------------------
+// --- Ghost-Vault --------------------------------------------------------------------------------------------------------
 export class VaultSource {
   constructor(rec) { Object.assign(this, rec); this.kind = 'vault'; this.readOnly = false; }
   async permission() { return 'granted'; }
@@ -271,8 +271,8 @@ export function addPickedFiles(files) {
 }
 
 export async function ensureVaultSource(name) {
-  for (const s of live.values()) if (s.kind === 'vault') { if (s.name !== 'Ghost Vault') { s.name = 'Ghost Vault'; await saveSource(s); } return s; }
-  const src = new VaultSource({ id: 'vault', kind: 'vault', name: 'Ghost Vault', vaultFolder: name, added: Date.now(), hidden: false });
+  for (const s of live.values()) if (s.kind === 'vault') { if (s.name !== 'Ghost-Vault') { s.name = 'Ghost-Vault'; await saveSource(s); } return s; }
+  const src = new VaultSource({ id: 'vault', kind: 'vault', name: 'Ghost-Vault', vaultFolder: name, added: Date.now(), hidden: false });
   await saveSource(src);
   return src;
 }

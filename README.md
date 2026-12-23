@@ -1,8 +1,8 @@
-# Ghost Gallery
+# Ghost-Gallery
 
 A photo manager that runs in the browser and works on your photos **where they already live**: folders on your PC, a camera card,
-a backup drive, your Ghost Vault folder — without uploading them anywhere. Part of Eli's Ghost homelab (`ghost-server.nz/gallery/`,
-sign-in through Ghost Hub).
+a backup drive, your Ghost-Vault folder — without uploading them anywhere. Part of Eli's Ghost homelab (`ghost-server.nz/gallery/`,
+sign-in through Ghost-Hub).
 
 - **Many folders, three ways to look:** a folder tree, a list of galleries, or everything combined (each gallery can be hidden).
 - **Fast with huge libraries:** a virtual grid, thumbnails made visible-first and cached on disk (size slider), photos preloaded
@@ -18,7 +18,7 @@ sign-in through Ghost Hub).
 - **Organising:** rename (patterns too), new folders, move/copy between galleries (verified), collections that can become real
   folders, trash with restore.
 
-What's built and what's next: [`docs/ROADMAP.md`](docs/ROADMAP.md). Design discussion: the "Ghost Gallery — App Design & Review" doc.
+What's built and what's next: [`docs/ROADMAP.md`](docs/ROADMAP.md). Design discussion: the "Ghost-Gallery — App Design & Review" doc.
 
 ## Browsers
 | Browser | |
@@ -36,12 +36,12 @@ secure pages.
 browser (the app)                                           server (ghost-server.nz/gallery/)
  ├ main thread: grid · viewer · editor · dialogs            ├ ghost-gallery      nginx: serves web/, proxies /api/
  ├ codec workers: thumbnails, previews, rendering,          └ ghost-gallery-api  Node: hub sign-in, settings,
- │   HEIC (WebAssembly)                                         Ghost Vault files (only the linked folder)
+ │   HEIC (WebAssembly)                                         Ghost-Vault files (only the linked folder)
  ├ IndexedDB: index, recipes, collections, jobs, trash list
  ├ OPFS: thumbnail/preview cache
  └ File System Access: your folders (read + write in place)
 ```
-Your photos never pass through the server, except Ghost Vault files, which live there already.
+Your photos never pass through the server, except Ghost-Vault files, which live there already.
 
 ### Code map
 | Path | What |
@@ -64,11 +64,12 @@ node test/dev-server.mjs                                  # mock hub + API + fro
 node --test test/unit/*.test.mjs                          # formats: metadata edits are lossless, motion photos, HEIC
 node --test test/api/*.test.mjs                           # sign-in contract, vault path safety
 node test/e2e/run.mjs                                     # real Chrome: scanning, viewer, edits on disk, undo, convert, moves, vault
+node test/nginx/run.mjs                                   # the real deploy/nginx.conf: file types, headers, the app booting through it
 ```
 No build step: the browser loads the ES modules in `web/` as they are.
 
 ## Deploy
-[`docs/INSTALL.md`](docs/INSTALL.md) — compose, database, route, tile, checks. Things to do afterwards (Ghost Vault sign-in through
+[`docs/INSTALL.md`](docs/INSTALL.md) — compose, database, route, tile, checks. Things to do afterwards (Ghost-Vault sign-in through
 the hub, closing port 44444, …): [`docs/FOLLOW-UPS.md`](docs/FOLLOW-UPS.md).
 
 ## Licences

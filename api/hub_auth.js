@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Ghost Hub single sign-on for a service. Node 18+, no dependencies. Copy this file into your service.
+ * Ghost-Hub single sign-on for a service. Node 18+, no dependencies. Copy this file into your service.
  * Contract and background: docs/AUTH-AND-TOKENS.md.
  *
  * What it does:
@@ -12,7 +12,7 @@
  *   3. else not signed in -> send the visitor to the hub's sign-in page.
  * The "session" is the hub token itself: nothing to store, survives restarts, and revocation at the hub is honoured.
  *
- * Ghost Gallery addition (not in the ghost-hub template): validate asks for this service by its key (HUB_SERVICE_KEY), and a person
+ * Ghost-Gallery addition (not in the ghost-hub template): validate asks for this service by its key (HUB_SERVICE_KEY), and a person
  * switched off for it on the admin portal's Users page makes validate() throw HubBlocked (ghost-hub docs/SERVICE-ADMIN.md §3).
  */
 
