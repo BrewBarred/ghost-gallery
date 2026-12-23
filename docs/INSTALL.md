@@ -2,15 +2,15 @@
 
 **TL;DR** (≈20 minutes): check the hub loads new routes → clone into `~/docker/ghost-gallery` → install the API's one dependency →
 create the `ghost_gallery` database → paste the compose snippet and start it → in the admin portal, add the **service** (Services),
-its **route** (Routes), then its **tile** (Hub tiles), which picks both → add the `ghost.gallery` proxy host (a redirect) and its DNS
-name → run the checks → optionally link Ghost Vault folders.
+its **route** (Routes), then its **tile** (Hub tiles), which picks both → make `ghost-server.nz` reachable at home (one DNS rewrite,
+if your router can't loop back) → optionally link Ghost Vault folders → run the checks.
 
 It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`): a static nginx front
 (`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened, sign-in through Ghost Hub tokens.
 
 > **One difference from other services:** the gallery must run over **HTTPS** (browsers allow folder access, the big local cache and
-> the service worker only on secure pages). The LAN name `http://ghost.gallery` therefore *redirects* to
-> `https://ghost-server.nz/gallery/` (keeping the path and `?token=`) instead of serving the app over plain http (§8).
+> the service worker only on secure pages), so it has no plain-http `ghost.gallery` address: at home too, its tile opens
+> `https://ghost-server.nz/gallery/`, which home DNS sends straight to the server (§8).
 
 ## 0. Check the hub can load new routes
 ```sh
@@ -108,9 +108,10 @@ Open **Hub tiles** (reload it if it was already open, so it knows the new route)
 
 | Field | Value |
 |---|---|
-| Service this tile presents | `Ghost-Gallery`: fills in **Name** (`Ghost-Gallery`) and **Address at home** (`http://ghost.gallery/`) |
+| Service this tile presents | `Ghost-Gallery`: fills in **Name** (`Ghost-Gallery`) and **Address at home** |
 | Description | `Your photos, where they already live` |
 | Link | **A route on the hub** → `/gallery/ → ghost-gallery:80 (Ghost-Gallery)` |
+| Address at home (optional) | replace the filled-in `http://ghost.gallery/` with `https://ghost-server.nz/gallery/` (§8 says why) |
 | Only on the home network | ☐ |
 | Sign people in to it (the hub passes their session as ?token=) | ☑ |
 | Icon type / Icon | Lucide icon name / `image` |
@@ -120,31 +121,29 @@ Click **Add tile**: it saves itself. To check:
 - **Services**: the Ghost-Gallery card's "Tile:" line names the new tile instead of "none".
 - **Routes**: the `/gallery/` row ends in "tile: Ghost-Gallery".
 
-## 8. LAN name `ghost.gallery` (Nginx Proxy Manager + home DNS)
-Nginx Proxy Manager (`http://10.69.69.11:81`, or `/proxy/` on the hub as admin) → Hosts → Proxy Hosts → **Add Proxy Host**:
-- **Details:** Domain Names `ghost.gallery` · Scheme `http` · Forward Hostname/IP `ghost-gallery` · Forward Port `80` ·
-  Cache Assets off · Block Common Exploits on · Websockets Support off · Access List: Publicly Accessible.
-- **SSL:** none.
-- **Advanced → Custom Nginx Configuration:**
-  ```nginx
-  # Ghost Gallery needs HTTPS (folder access only works on secure pages), so the LAN name forwards to the
-  # HTTPS address, keeping the path and query string (the hub's ?token= sign-in hand-over survives).
-  location / {
-      return 302 https://ghost-server.nz/gallery$request_uri;
-  }
-  ```
-  (A `location /` in the Advanced box replaces Nginx Proxy Manager's own one, as in the hub's old advanced configs.)
+## 8. At home: reach `ghost-server.nz` inside the house
+The gallery only runs on `https://ghost-server.nz/gallery/`, at home too (hence the tile's Address at home). Many routers can't send a
+request for their own public address back inside the house (NAT hairpinning, ghost-hub `docs/ARCHITECTURE.md`), so:
 
-Home DNS: add `ghost.gallery → 10.69.69.11` where the other `ghost.*` names are defined (AdGuard Home `ghost-guard` → Filters → DNS
-rewrites).
+1. At home, open `https://ghost-server.nz`. If the hub loads, your router loops back and nothing more is needed (the rewrite below still
+   keeps the traffic inside the house, which is faster).
+2. Otherwise, in your home DNS, where the `ghost.*` names are (AdGuard Home `ghost-guard`: `http://10.69.69.11:4201`, or `/guard/` on
+   the hub) → **Filters** → **DNS rewrites** → **Add DNS rewrite**: Domain `ghost-server.nz`, Answer `10.69.69.11` → Save.
+   Nginx Proxy Manager holds the Let's Encrypt certificate for `ghost-server.nz`, so the padlock stays valid; Let's Encrypt renewals
+   and visitors outside use public DNS and don't see the rewrite.
 
-Optional, to keep the HTTPS traffic inside the house instead of going out through Cloudflare and back: a DNS rewrite
-`ghost-server.nz → 10.69.69.11` in the same place. Nginx Proxy Manager already holds the `ghost-server.nz` certificate, so the padlock
-stays valid.
+**Why there's no `ghost.gallery`:** a plain-http address can't open folders, so it could only forward to the address above; and
+`.gallery` is a real internet domain ending, so if that name ever missed your home DNS, the hub would send `?token=` to whoever owns
+`ghost.gallery` online. For a name to type at home anyway, see "Optional: a `ghost.gallery` shortcut" at the end.
 
 ## 9. Link people's Ghost Vault folders
 Until the admin-portal toggle exists (`docs/FOLLOW-UPS.md`), links are rows in `ghost_gallery.vault_links`. `vault_path` is relative
-to `/mnt/ghost-vault/users`:
+to `/mnt/ghost-vault/users`. Find the folder names and the people's Ghost-Hub usernames:
+```sh
+ls /mnt/ghost-vault/users
+docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT id, username FROM ghost_hub.users"'
+```
+then, for each person (their folder, then their username):
 ```sh
 docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' <<'SQL'
 INSERT INTO ghost_gallery.vault_links (user_id, vault_path)
@@ -152,21 +151,34 @@ INSERT INTO ghost_gallery.vault_links (user_id, vault_path)
   ON DUPLICATE KEY UPDATE vault_path = VALUES(vault_path), enabled = 1;
 SQL
 ```
-The person sees **Ghost Vault** in the gallery's sidebar within a minute. `public/databases` (MySQL's data directory) is on the
-API's deny list and is never listed or served, even if a link points above it.
+The person sees **Ghost Vault** in the gallery's sidebar within a minute. If their folder belongs to root
+(`stat -c '%U:%G %n' /mnt/ghost-vault/users/*`), the gallery shows the photos but can't save edits there: see step 4.
+To remove a link: `… -e "DELETE FROM ghost_gallery.vault_links WHERE user_id = <id>"`. `public/databases` (MySQL's data directory)
+is on the API's deny list and is never listed or served, even if a link points above it.
 
-## 10. Tell the admin portal (recommended)
-So that deleting a person in the portal shows "Ghost Gallery vault link: yes":
+## 10. Tell the admin portal (optional)
+So that the portal's **Delete user** dialog says when someone has a Ghost-Gallery vault link. The link is removed with them either way
+(`ON DELETE CASCADE`) and no files are touched. The grant (the portal connects as `ghost_admin`):
 ```sh
 docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < ~/docker/ghost-gallery/deploy/mysql-portal-grants.sql
 ```
-then in `ghost-admin/api/users.php`, inside `impact()` next to `mailer_impact()`:
+and two small changes in ghost-hub. `ghost-admin/api/users.php`: end `impact()`'s `return` with `+ gallery_impact($one, $id);` and add,
+next to `friends_impact()`:
 ```php
-try { $out['gallery_vault_link'] = $one('SELECT COUNT(*) FROM ghost_gallery.vault_links WHERE user_id = ?', [$id]); }
-catch (Throwable $e) { /* grants not there yet */ }
+// Ghost-Gallery: the person's link to a Ghost-Vault folder (ghost_gallery.vault_links) goes with them (ON DELETE CASCADE); no files
+// are touched. Needs ghost-gallery's deploy/mysql-portal-grants.sql; until then this returns nothing and the dialog skips it.
+function gallery_impact($one, $id) {
+    try {
+        return ['gallery_vault' => $one('SELECT COUNT(*) FROM ghost_gallery.vault_links WHERE user_id = ?', [$id])];
+    } catch (Throwable $e) {
+        return [];
+    }
+}
 ```
-and show `gallery_vault_link` in `users.js` the same way the mailer count is shown. The row itself is removed automatically
-(`ON DELETE CASCADE`), and no files are touched.
+`ghost-admin/users.js`, in the delete dialog after the Ghost Mailer line:
+```js
+if (i.gallery_vault) lines.push('their Ghost-Gallery link to their Ghost-Vault folder will be removed (the files stay)');
+```
 
 ## 11. Verify (on the server)
 ```sh
@@ -183,7 +195,7 @@ curl -s "$HUB?action=logout" -H "X-Session-Token: $T" >/dev/null
 ```
 Then in a browser (Chrome, Edge, Opera, or Brave with `brave://flags/#file-system-access-api` enabled):
 1. Sign in at `https://ghost-server.nz`, click the tile → the gallery opens, the address bar has no `?token=`, your name is top right.
-   At home, from `http://ghost.hub`, the tile goes to `http://ghost.gallery` and lands on the same HTTPS page, signed in.
+   At home, from `http://ghost.hub`, the tile opens the same `https://ghost-server.nz/gallery/` page, signed in (can't connect: §8).
 2. **Add a folder** → pick a folder of photos → thumbnails appear; open one, press `→`; rotate it (`R`) → a few seconds later the
    file on disk is rotated (lossless). Press `Ctrl+Z`… or open Info → **Undo**.
 3. Stop `ghost-web` briefly (it serves the hub's validate API) → reload → "Ghost-Hub is unreachable" (503), not an open gallery.
@@ -192,7 +204,7 @@ Then in a browser (Chrome, Edge, Opera, or Brave with `brave://flags/#file-syste
 
 ## 12. Updating
 ```sh
-cd ~/docker/ghost-gallery && git pull
+cd ~/docker/ghost-gallery && git pull           # or, from a new zip: cd ~/docker && unzip -o ghost-gallery.zip
 # only if api/package.json changed:
 docker run --rm -u 1000:1000 -v ~/docker/ghost-gallery/api:/app -w /app node:24-alpine npm ci --omit=dev
 docker restart ghost-gallery-api      # the front serves the new web/ files straight away (no restart needed)
@@ -208,4 +220,17 @@ Browsers pick up the new app on the next load (the service worker fetches app fi
 | Ghost Vault missing in the sidebar | No `vault_links` row (or `enabled = 0`), or the API can't reach MySQL: `docker logs ghost-gallery-api`. Links are re-read within a minute. |
 | Vault photos can't be saved | Ownership: see step 4. |
 | Everything says 503 | The hub's validate API (ghost-web) is down; the gallery refuses to open without it, by design. |
+| At home the gallery can't connect | `https://ghost-server.nz` isn't reachable from inside the house: the DNS rewrite in §8. |
 | "Ghost-Gallery is switched off for your account" | That person's switch is off: **Users** → their **Services** button → Ghost-Gallery on. |
+
+## Optional: a `ghost.gallery` shortcut
+Only if you want to type `ghost.gallery` at home. It forwards to the HTTPS address and never serves the app over plain http. Keep the
+tile's Address at home on `https://ghost-server.nz/gallery/`, so your sign-in token never goes to this name (see §8 for why).
+- Nginx Proxy Manager (`http://10.69.69.11:81`) → Hosts → Proxy Hosts → **Add Proxy Host**: Domain Names `ghost.gallery` · Scheme
+  `http` · Forward Hostname/IP `ghost-gallery` · Forward Port `80` · SSL: none · **Advanced** → Custom Nginx Configuration:
+  ```nginx
+  location / {
+      return 302 https://ghost-server.nz/gallery$request_uri;   # replaces NPM's own "location /"
+  }
+  ```
+- Home DNS: `ghost.gallery → 10.69.69.11`.
