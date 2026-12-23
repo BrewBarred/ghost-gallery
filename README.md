@@ -24,7 +24,8 @@ What's built and what's next: [`docs/ROADMAP.md`](docs/ROADMAP.md). Design discu
 | Browser | |
 |---|---|
 | Chrome, Edge, Opera, Vivaldi (desktop), Chrome on Android | Full: edits are saved into your folders |
-| Brave | Full after turning on `brave://flags/#file-system-access-api` (the app shows how) |
+| Brave (computer) | Full after turning on `brave://flags/#file-system-access-api` (the app shows how) |
+| Brave on Android | View-only (its flag is for computers): use Chrome on the phone |
 | Firefox, Safari, iPhone/iPad | View-only: open a folder read-only; edits can't be written back |
 
 The page must be on HTTPS (or localhost): browsers only allow folder access, the large private cache and the service worker on

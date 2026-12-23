@@ -360,8 +360,10 @@ async function renderBanner() {
   const kids = [];
   if (!hasFsAccess() && settings.get('warnUnsupported')) {
     const brave = !!(navigator.brave && (await navigator.brave.isBrave().catch(() => false)));
+    const android = /Android/i.test(navigator.userAgent);   // Brave's flag is for computers; Chrome on Android has folder access
     kids.push(h('div.banner.warn', icon('warn'), h('div',
-      brave ? [h('strong', 'Brave has folder access switched off. '), 'To edit photos in place, open ', h('code', 'brave://flags/#file-system-access-api'), ', set it to Enabled and restart Brave. ',
+      brave && android ? [h('strong', 'Brave on Android keeps folder access switched off. '), 'Use Chrome on this phone to edit photos in place, or open a folder read-only here.']
+      : brave ? [h('strong', 'Brave has folder access switched off. '), 'To edit photos in place, open ', h('code', 'brave://flags/#file-system-access-api'), ', set it to Enabled and restart Brave. ',
         h('button.link', { type: 'button', on: { click: () => navigator.clipboard.writeText('brave://flags/#file-system-access-api').then(() => toast('Copied. Paste it into the address bar.')) } }, 'Copy the address')]
         : [h('strong', 'This browser can only view. '), 'Firefox, Safari and iPhone/iPad browsers can\'t save changes to your folders. Use Chrome, Edge, Opera or Brave (with its setting on) to edit, or open a folder read-only here.']),
     ibtn('close', 'Hide this message', () => { settings.set('warnUnsupported', false); renderBanner(); }, 'small')));
