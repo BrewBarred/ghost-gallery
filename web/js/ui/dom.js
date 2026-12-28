@@ -92,6 +92,8 @@ const P = {
   motion: 'M4 6h12v12H4zM18 9l3-2v10l-3-2zM9 9.5v5l4-2.5z',
   apply: 'M5 12l5 5L20 7M3 21h18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  'chevron-down': 'M6 9l6 6 6-6',
+  logout: 'M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3',
 };
 export function icon(name, cls = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -147,10 +149,21 @@ export function modal({ title, body, buttons = [], wide = false, onClose = null,
     h('div.modal-body', body), foot);
   back.appendChild(box);
   back.addEventListener('mousedown', (e) => { if (e.target === back) close('backdrop'); });
+  // keep focus inside the dialog: Tab and Shift+Tab wrap around its own controls
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...box.querySelectorAll('a[href], button:not([disabled]):not([hidden]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
   document.body.appendChild(back);
   const api = { el: box, close, foot };
   stack.push(api);
-  setTimeout(() => { const f = box.querySelector('input:not([type=hidden]):not([disabled]), select, textarea, .modal-foot .primary'); if (f) f.focus(); }, 30);
+  // focus the first field now, not a moment later: a late focus() would pull typing (or a password manager's fill) into the wrong box
+  const f = box.querySelector('input:not([type=hidden]):not([disabled]), select, textarea, .modal-foot .primary');
+  if (f) f.focus();
   return api;
 }
 export const topModal = () => stack[stack.length - 1] || null;

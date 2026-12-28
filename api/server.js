@@ -1,117 +1,134 @@
 'use strict';
 /**
- * Ghost-Gallery API. Node 18+. Sign-in is Ghost-Hub single sign-on (./hub_auth.js, a copy of ghost-hub's tested helper).
+ * Ghost-Gallery API. Node 18+. The gallery runs in the browser and works on the person's own folders; this API keeps accounts
+ * (the account standard: docs/ACCOUNTS.md), a few settings per person, and the Ghost-Vault file API.
  *
- * The gallery itself runs in the browser and works on the person's own folders; this API only does what a browser can't:
- *   POST /api/session         the page hands over the ?token= it was opened with -> validated with the hub, our cookie is set
- *   GET  /api/me              who is signed in, plus whether they have a Ghost-Vault folder linked
- *   POST /api/logout          forget this service's cookie (the hub session stays)
- *   GET  /api/settings        this person's settings (JSON), PUT to save them (not for the guest)
- *   /api/vault/...            the person's linked Ghost-Vault folder (see vault.js)
- *   GET  /api/health          for the Docker healthcheck (no sign-in)
- * Rules kept from the ghost-hub service contract: JSON-only writes, data keyed by the hub's numeric user id,
- * 503 (never "allow") when the hub can't be reached, nothing that can carry a token is ever logged.
+ *   GET  /api/health                     {ok, version, email, db}: email says whether the server can send email
+ *   GET  /api/hub                        who this browser is signed in to Ghost-Hub as (the hub's cookie; ghost-server.nz only)
+ *   POST /api/hub/session {token?, peek?} log in with a tile's hand-over or the hub's cookie (peek: who, without logging in)
+ *   POST /api/login {username, password} one Log in for both kinds of account
+ *   POST /api/accounts {username, password, email?}    make a Ghost-Gallery account
+ *   GET  /api/account                    who this device is ({account:null} when logged out)
+ *   POST /api/account/password | /account/email | /account/link | /account/link-request | /account/delete (or DELETE /api/account)
+ *   POST /api/logout | /forgot-password | /reset-password | /email/confirm
+ *   GET|PUT /api/settings                this account's settings
+ *   /api/vault/...                       a Ghost-Hub account's linked Ghost-Vault folder (vault.js)
+ *   /api/admin/v1/...                    the admin API for Ghost-Admin's Services page and the gallery's admin page (admin.js)
+ * Writes are JSON only; nothing that can carry a token, password or body is ever logged.
  */
 const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const { currentUser, exchange, isJson, clearCookieHeader, HubUnreachable, HubBlocked } = require('./hub_auth');
+const C = require('./config');
+const db = require('./db');
+const hub = require('./hub');
+const L = require('./limits');
+const A = require('./accounts');
+const linking = require('./linking');
+const mail = require('./mailer');
+const admin = require('./admin');
 const vault = require('./vault');
 const { HttpError } = require('./errors');
+try { require('./notices'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }   // account notices, when built
 
-const PORT = Number(process.env.PORT || 8080);
-const DATA_DIR = process.env.DATA_DIR || '/data';
-const SETTINGS_DIR = path.join(DATA_DIR, 'settings');
-const MAX_JSON = 256 * 1024;   // bytes; settings are small
-const VERSION = '0.1.0';
-fs.mkdirSync(SETTINGS_DIR, { recursive: true });
-
+const MAX_JSON = 300 * 1024;
+const isJson = (req) => /^application\/json\b/i.test(String(req.headers['content-type'] || ''));
 function readJson(req, max = MAX_JSON) {
   return new Promise((resolve, reject) => {
-    if (!isJson(req)) return reject(new HttpError(415, 'send application/json'));   // a cross-site <form> can't, so it can't write for someone
+    if (!isJson(req)) return reject(new HttpError(415, 'Send application/json.'));   // a cross-site <form> can't, so it can't write for someone
     let n = 0; const chunks = [];
-    req.on('data', (c) => { n += c.length; if (n > max) { reject(new HttpError(413, 'too large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(new HttpError(400, 'bad json')); } });
+    req.on('data', (c) => { n += c.length; if (n > max) { reject(new HttpError(413, 'Too large.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {}); } catch (e) { reject(new HttpError(400, 'That wasn\'t valid JSON.')); } });
     req.on('error', reject);
   });
 }
 
-async function requireUser(req) {
-  const user = await currentUser(req);
-  if (!user) throw new HttpError(401, 'not signed in');
-  if (!Number.isInteger(user.id) || user.id < 1) throw new HttpError(500, 'bad user id from the hub');
-  return user;
-}
-
-// Per-person settings, keyed by the hub's integer user id (never the username: it can be renamed, and an int can't hold path tricks).
-const settingsPath = (user) => path.join(SETTINGS_DIR, user.id + '.json');
-function readSettings(user) {
-  try { return JSON.parse(fs.readFileSync(settingsPath(user), 'utf8')); } catch (e) { return { settings: null, updated: null }; }
-}
-function writeSettings(user, settings) {
-  const file = settingsPath(user), tmp = file + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify({ settings, updated: new Date().toISOString() }));
-  fs.renameSync(tmp, file);   // atomic: readers never see half a file
-}
-
 const BASE_HEADERS = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' };
+
+async function vaultFor(account) {
+  if (!account || account.hub_user_id == null) return { linked: false, name: null };
+  const link = await vault.linkFor({ id: Number(account.hub_user_id) }).catch((e) => { console.error('vault link lookup failed:', e.code || e.message); return null; });
+  return { linked: !!link, name: link ? link.name : null };
+}
+async function whoBody(account) { return { ...(await A.signedInBody(account)), vault: await vaultFor(account), version: C.VERSION }; }
+
+async function route(req, url) {
+  const p = url.pathname;
+  const m = req.method;
+  const body = () => readJson(req);
+  const ok = (b) => ({ status: 200, body: b });
+
+  if (p === '/api/health' && (m === 'GET' || m === 'HEAD')) return ok({ ok: true, version: C.VERSION, email: mail.emailOn(), db: db.ready() });
+  if (p === '/api/hub' && m === 'GET') return ok(await A.hubStatus(req));
+  if ((p === '/api/hub/session' || p === '/api/session') && m === 'POST') return withVault(await A.hubSession(req, await body()));
+  if (p === '/api/login' && m === 'POST') return withVault(await A.login(req, await body()));
+  if (p === '/api/logout' && m === 'POST') { await body(); return A.logout(req); }
+  if (p === '/api/accounts' && m === 'POST') return withVault(await A.createAccount(req, await body()));
+  if (p === '/api/forgot-password' && m === 'POST') return mail.forgotPassword(req, await body());
+  if (p === '/api/reset-password' && m === 'POST') return mail.resetPassword(req, await body());
+  if (p === '/api/email/confirm' && m === 'POST') return mail.confirmEmail(req, await body());
+
+  if ((p === '/api/account' || p === '/api/me') && m === 'GET') {
+    const s = await A.authenticate(req);
+    return ok(s ? await whoBody(s.account) : { account: null, version: C.VERSION });
+  }
+  if (p.startsWith('/api/admin/v1/')) return admin.handle(req, url, p.slice('/api/admin/v1'.length), readJson);
+
+  // everything below is for a logged-in device only
+  if (p === '/api/account' && m === 'DELETE') return A.deleteMyData(req, await A.requireAccount(req), await body());
+  if (p === '/api/account/delete' && m === 'POST') return A.deleteMyData(req, await A.requireAccount(req), await body());
+  if (p === '/api/account/password' && m === 'POST') return A.changePassword(req, await A.requireAccount(req), await body());
+  if (p === '/api/account/email' && m === 'POST') return mail.setEmail(req, await A.requireAccount(req), await body());
+  if (p === '/api/account/link' && m === 'POST') return withVault(await linking.linkByPerson(req, await A.requireAccount(req), await body()));
+  if (p === '/api/account/link-request' && m === 'POST') return linking.answerRequest(req, await A.requireAccount(req), await body());
+  if (p === '/api/settings' && m === 'GET') return A.getSettings(await A.requireAccount(req));
+  if (p === '/api/settings' && m === 'PUT') return A.putSettings(await A.requireAccount(req), await body());
+  return null;
+}
+/** A sign-in's answer also says whether that account has a Ghost-Vault folder, and the version. */
+async function withVault(r) {
+  if (r && r.row && r.body && r.body.account) Object.assign(r.body, { vault: await vaultFor(r.row), version: C.VERSION });
+  return r;
+}
 
 const server = http.createServer(async (req, res) => {
   const send = (code, obj, extra = {}) => {
     if (res.headersSent) { res.destroy(); return; }
-    res.writeHead(code, { 'Content-Type': 'application/json', ...BASE_HEADERS, ...extra });
-    res.end(JSON.stringify(obj));
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...BASE_HEADERS, ...extra });
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify(obj));
   };
   try {
+    req.visitorIp = L.clientIp(req);
     const url = new URL(req.url, 'http://placeholder');   // never log req.url: it can carry a token
-    const { pathname } = url;
-    const m = req.method;
-
-    if (pathname === '/api/health' && m === 'GET') return send(200, { ok: true, version: VERSION });
-
-    if (pathname === '/api/session' && m === 'POST') {
-      const body = await readJson(req, 4096);
-      const got = typeof body.token === 'string' ? await exchange(body.token, req) : null;
-      if (!got) throw new HttpError(401, 'invalid token');
-      return send(200, { user: got.user }, { 'Set-Cookie': got.setCookie });
+    if (url.pathname.startsWith('/api/vault/')) {
+      const s = await A.requireAccount(req);
+      if (s.account.hub_user_id == null) throw new HttpError(404, 'Ghost-Vault comes with a Ghost-Hub account.');
+      return await vault.handle(req, res, { id: Number(s.account.hub_user_id) }, url, { send, readJson });
     }
-    if (pathname === '/api/me' && m === 'GET') {
-      const user = await requireUser(req);
-      const link = user.is_guest ? null : await vault.linkFor(user).catch((e) => { console.error('vault link lookup failed:', e.message); return null; });
-      return send(200, { user, vault: { linked: !!link, name: link ? link.name : null }, version: VERSION });
-    }
-    if (pathname === '/api/logout' && m === 'POST') {
-      await readJson(req, 1024);
-      return send(200, { ok: true }, { 'Set-Cookie': clearCookieHeader(req) });
-    }
-
-    if (pathname === '/api/settings' && m === 'GET') return send(200, readSettings(await requireUser(req)));
-    if (pathname === '/api/settings' && m === 'PUT') {
-      const user = await requireUser(req);
-      if (user.is_guest) throw new HttpError(403, 'the guest account is read-only');   // the passwordless account must not store data
-      const body = await readJson(req);
-      if (!body || typeof body.settings !== 'object' || Array.isArray(body.settings) || body.settings === null) throw new HttpError(400, 'settings must be an object');
-      writeSettings(user, body.settings);
-      return send(200, { ok: true });
-    }
-
-    if (pathname.startsWith('/api/vault/')) {
-      const user = await requireUser(req);
-      return await vault.handle(req, res, user, url, { send, readJson });
-    }
-
-    throw new HttpError(404, 'not found');
+    const r = await route(req, url);
+    if (!r) throw new HttpError(404, 'Not found.');
+    return send(r.status || 200, r.body, r.cookie ? { 'Set-Cookie': r.cookie } : {});
   } catch (e) {
-    if (e instanceof HubUnreachable) return send(503, { error: 'Ghost-Hub is unreachable, try again shortly.' });   // fail closed
-    // switched off for Ghost-Gallery on the portal's Users page; the cookie stays, so switching back on works without a new sign-in
-    if (e instanceof HubBlocked) return send(403, { error: 'Ghost-Gallery is switched off for your account. Ask an admin if you need it.', blocked: true });
-    if (e instanceof HttpError) return send(e.code, { error: e.message });
-    console.error('error:', e && e.message);
-    return send(500, { error: 'server error' });
+    if (e instanceof A.SignedOut) return send(401, { error: e.message, ...e.extra }, { 'Set-Cookie': A.clearCookie(req) });
+    if (e instanceof HttpError) return send(e.code, { error: e.message, ...(e.extra || {}) });
+    if (e instanceof L.Limited) return send(429, { error: e.message });
+    if (e instanceof db.DbDown) { console.error('database not answering:', e.message); return send(503, { error: `${C.NAME}'s database isn't answering. Try again shortly.` }); }
+    if (e instanceof hub.HubDown) return send(503, { error: A.MSG.hubDown });
+    if (e instanceof mail.MailerDown || e instanceof mail.MailerOff) return send(503, { error: mail.MSG.mailerDown });
+    console.error('error:', e && e.code, e && e.message);
+    return send(500, { error: 'Something went wrong on the server. Try again.' });
   }
 });
 server.requestTimeout = 0;            // vault uploads/downloads can be large; nginx enforces its own timeouts
 server.headersTimeout = 30000;
-server.listen(PORT, () => console.log('Ghost-Gallery API listening on', PORT));
-process.on('SIGTERM', () => server.close(() => process.exit(0)));   // node is PID 1 in the container: stop promptly
+db.ensureSchema();
+server.listen(C.PORT, () => console.log(`${C.NAME} API ${C.VERSION} listening on ${C.PORT}`));
+// forget old sign-ins: unused for TOKEN_TTL_DAYS, or ended (and told) 30 days ago
+const sweep = () => { if (db.ready()) A.sweepSignIns().catch((e) => console.error('sign-in sweep failed:', e.code || e.message)); };
+setTimeout(sweep, Math.min(60e3, C.SIGNIN_SWEEP_MS)).unref();
+setInterval(sweep, C.SIGNIN_SWEEP_MS).unref();
+// node is PID 1 in the container: on SIGTERM stop taking requests, drop idle keep-alive connections, and exit within 3 s at most
+process.on('SIGTERM', () => {
+  setTimeout(() => process.exit(0), 3000).unref();
+  server.close(() => db.close().finally(() => process.exit(0)));
+  if (server.closeIdleConnections) server.closeIdleConnections();
+});
 module.exports = server;

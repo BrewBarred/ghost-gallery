@@ -1,5 +1,5 @@
-// Local stand-in for the production setup, for development and the automated tests:
-//   mock Ghost-Hub (validate API)  ->  the real API (api/server.js)  <-  a static server that mimics the nginx front + the hub's /gallery/ prefix.
+// Local stand-in for the production setup, for development and the automated tests: a throwaway MySQL (test/support/mysql.mjs),
+// stand-ins for Ghost-Hub and Ghost-Mailer, the real API (api/server.js), and a static server that mimics the nginx front + /gallery/.
 // usage: node test/dev-server.mjs [port]      then open http://localhost:<port>/gallery/?token=1111...1111 (64 ones)
 // The static server sends the same Content-Security-Policy as deploy/nginx.conf, so CSP problems show up here too.
 import http from 'node:http';
@@ -8,24 +8,21 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { startMysql } from './support/mysql.mjs';
+import { startMockHub } from './support/mock-hub.mjs';
+import { startMockMailer } from './support/mock-mailer.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'web');
 
+// Fixed hub sessions (what a tile hands over as ?token=): the browser tests open the gallery with these.
 export const TOKENS = {
-  eli: '1'.repeat(64),     // user 7, admin, has a vault link
+  eli: '1'.repeat(64),     // eli: an admin, with a Ghost-Vault link
   guest: '2'.repeat(64),   // Ghost-Guest
-  sam: '4'.repeat(64),     // user 9, no vault
-  kim: '5'.repeat(64),     // user 11, switched off for the gallery (portal → Users)
+  sam: '4'.repeat(64),     // sam: no vault
+  kim: '5'.repeat(64),     // kim: switched off for the gallery (portal → Users)
 };
-const USERS = {
-  [TOKENS.eli]: { id: '7', username: 'eli', first_name: 'Eli', is_admin: '1' },
-  [TOKENS.guest]: { id: 3, username: 'Ghost-Guest', first_name: 'Guest', is_admin: 0 },
-  [TOKENS.sam]: { id: '9', username: 'sam', first_name: null, is_admin: '0' },
-  [TOKENS.kim]: { id: '11', username: 'kim', first_name: 'Kim', is_admin: '0' },
-};
-// people switched off per service key, like ghost_hub.service_access: validate&service=<key> answers {valid:false, reason:"blocked"}
-const SWITCHED_OFF = { gallery: new Set([TOKENS.kim]) };
+export const PASSWORDS = { eli: 'eli-hub-password', sam: 'sam-hub-password', kim: 'kim-hub-password' };
 
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
 // The codec worker's own policy: the HEIC codec (Emscripten/embind) builds small functions at start-up, which needs 'unsafe-eval'.
@@ -33,7 +30,7 @@ const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-sr
 const WORKER_CSP = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'";
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.wasm': 'application/wasm' };
 
-export async function start({ port = 8765, vaultFixtures = null, hubDown = false } = {}) {
+export async function start({ port = 8765, vaultFixtures = null, hubDown = false, email = true, hubKey = true, view = true } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ghost-gallery-'));
   const dataDir = path.join(tmp, 'data');
   const vaultRoot = path.join(tmp, 'vault');
@@ -42,42 +39,63 @@ export async function start({ port = 8765, vaultFixtures = null, hubDown = false
   fs.mkdirSync(path.join(vaultRoot, 'public', 'databases', 'mysql'), { recursive: true });
   fs.writeFileSync(path.join(vaultRoot, 'public', 'databases', 'mysql', 'secret.jpg'), 'not for you');
   if (vaultFixtures) for (const f of vaultFixtures) fs.copyFileSync(f, path.join(vaultRoot, 'eli', 'Camera', path.basename(f)));
-  const links = path.join(tmp, 'links.json');
-  fs.writeFileSync(links, JSON.stringify({ 7: 'eli' }));
 
-  // mock hub
-  const state = { hubDown };
-  const hub = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://mock');
-    if (state.hubDown) { res.writeHead(502); res.end('down'); return; }
-    if (url.pathname === '/php/ghost-hub/ghost_hub_api.php' && url.searchParams.get('action') === 'validate') {
-      const token = req.headers['x-session-token'];
-      const user = USERS[token];
-      const svc = url.searchParams.get('service');
-      const off = !!(user && svc && SWITCHED_OFF[svc] && SWITCHED_OFF[svc].has(token));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(!user ? { valid: false } : off ? { valid: false, reason: 'blocked' } : { valid: true, user }));
-      return;
-    }
-    res.writeHead(404); res.end();
-  });
-  await new Promise((r) => hub.listen(0, '127.0.0.1', r));
-  const hubPort = hub.address().port;
+  // a throwaway MySQL with a small ghost_hub, the stand-ins for Ghost-Hub and Ghost-Mailer
+  const db = await startMysql();
+  if (!view) await db.query('DROP VIEW ghost_hub.ghost_gallery_users');
+  const hub = await startMockHub({ db });
+  const mailer = await startMockMailer();
+  const users = {
+    eli: await hub.addUser('eli', PASSWORDS.eli, { admin: true, first: 'Eli' }),
+    sam: await hub.addUser('sam', PASSWORDS.sam),
+    kim: await hub.addUser('kim', PASSWORDS.kim, { first: 'Kim' }),
+    guest: await hub.addUser('Ghost-Guest', ''),
+  };
+  await hub.switchOff(users.kim);
+  for (const k of Object.keys(TOKENS)) hub.session(users[k], TOKENS[k]);
+  hub.state.down = hubDown;
+  const secrets = path.join(tmp, 'secrets');
+  fs.mkdirSync(secrets);
+  fs.writeFileSync(path.join(secrets, 'db'), db.password);
+  fs.writeFileSync(path.join(secrets, 'mailer'), email ? mailer.state.key : '');
+  fs.writeFileSync(path.join(secrets, 'hub'), hubKey ? hub.state.hubKey : '');
+  const links = path.join(tmp, 'links.json');
+  fs.writeFileSync(links, JSON.stringify({ [users.eli]: 'eli' }));
 
   // the real API
   const apiPort = port + 1;
-  const api = spawn(process.execPath, [path.join(ROOT, 'api', 'server.js')], {
-    env: { ...process.env, PORT: String(apiPort), DATA_DIR: dataDir, SERVICE_COOKIE: 'ghost_gallery', HUB_VALIDATE_URL: `http://127.0.0.1:${hubPort}/php/ghost-hub/ghost_hub_api.php?action=validate`, HUB_REVALIDATE_SECONDS: '1', VAULT_ROOT: vaultRoot, VAULT_LINKS: 'file:' + links, VAULT_DENY: 'public/databases', VAULT_LINK_TTL_MS: '1000' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const env = {
+    ...process.env, PORT: String(apiPort), DATA_DIR: dataDir, SERVICE_COOKIE: 'ghost_gallery', HUB_SERVICE_KEY: 'gallery',
+    DB_HOST: '127.0.0.1', DB_PORT: String(db.port), DB_USER: db.user, DB_NAME: 'ghost_gallery', DB_PASSWORD_FILE: path.join(secrets, 'db'),
+    HUB_API_URL: hub.url, HUB_REVALIDATE_SECONDS: '1', HUB_KEY_FILE: path.join(secrets, 'hub'),
+    MAILER_URL: mailer.url, MAILER_KEY_FILE: path.join(secrets, 'mailer'), PUBLIC_URL: `http://localhost:${port}/gallery`,
+    TRUST_PROXY: 'loopback', SIGNIN_SWEEP_MS: '500', VAULT_ROOT: vaultRoot, VAULT_LINKS: 'file:' + links, VAULT_DENY: 'public/databases', VAULT_LINK_TTL_MS: '1000',
+  };
+  delete env.HUB_VALIDATE_URL;
   const apiLog = [];
-  api.stdout.on('data', (d) => apiLog.push(String(d)));
-  api.stderr.on('data', (d) => apiLog.push(String(d)));
-  await new Promise((resolve, reject) => {
-    const t = Date.now();
-    const poll = () => http.get(`http://127.0.0.1:${apiPort}/api/health`, (r) => { r.resume(); r.statusCode === 200 ? resolve() : setTimeout(poll, 100); }).on('error', () => (Date.now() - t > 8000 ? reject(new Error('API did not start: ' + apiLog.join(''))) : setTimeout(poll, 100)));
-    poll();
-  });
+  let api = null;
+  const startApi = async () => {
+    api = spawn(process.execPath, [path.join(ROOT, 'api', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    api.stdout.on('data', (d) => apiLog.push(String(d)));
+    api.stderr.on('data', (d) => apiLog.push(String(d)));
+    const mine = api;
+    await new Promise((resolve, reject) => {
+      const t = Date.now();
+      const poll = () => mine.exitCode !== null ? reject(new Error('API exited: ' + apiLog.join(''))) : http.get(`http://127.0.0.1:${apiPort}/api/health`, (r) => {
+        let b = ''; r.on('data', (d) => { b += d; }); r.on('end', () => { try { if (JSON.parse(b).db) return resolve(); } catch (e) { /* not yet */ } again(); });
+      }).on('error', again);
+      const again = () => (Date.now() - t > 20000 ? reject(new Error('API did not start: ' + apiLog.join(''))) : setTimeout(poll, 100));
+      poll();
+    });
+  };
+  const stopApi = async () => {
+    if (!api || api.exitCode !== null) return;
+    const gone = new Promise((r) => api.once('exit', r));
+    api.kill('SIGTERM');
+    const t = setTimeout(() => api.kill('SIGKILL'), 5000);
+    await gone; clearTimeout(t);
+  };
+  await startApi();
 
   // static front + /gallery/ prefix (what the hub's route and nginx do)
   const front = http.createServer((req, res) => {
@@ -92,7 +110,7 @@ export async function start({ port = 8765, vaultFixtures = null, hubDown = false
       req.pipe(preq);
       return;
     }
-    if (p.endsWith('/')) p += 'index.html';
+    if (p.endsWith('/') || p === '/reset') p = p === '/reset' ? '/index.html' : p + 'index.html';   // deploy/nginx.conf serves ./reset the same way
     const file = path.join(WEB, path.normalize(p));
     if (!file.startsWith(WEB) || p.split('/').some((s) => s.startsWith('.') && s.length > 1)) { res.writeHead(404); res.end(); return; }
     fs.readFile(file, (err, data) => {
@@ -103,8 +121,10 @@ export async function start({ port = 8765, vaultFixtures = null, hubDown = false
   });
   await new Promise((r) => front.listen(port, '127.0.0.1', r));
   return {
-    url: `http://localhost:${port}/gallery/`, tmp, vaultRoot, dataDir, apiLog, state,
-    async stop() { front.close(); hub.close(); api.kill(); await new Promise((r) => setTimeout(r, 100)); fs.rmSync(tmp, { recursive: true, force: true }); },
+    url: `http://localhost:${port}/gallery/`, api: `http://127.0.0.1:${apiPort}`, tmp, vaultRoot, dataDir, apiLog, db, hub, mailer, users,
+    state: { get hubDown() { return hub.state.down; }, set hubDown(v) { hub.state.down = v; } },
+    async restartApi() { await stopApi(); await startApi(); },
+    async stop() { front.closeAllConnections && front.closeAllConnections(); front.close(); await stopApi(); await hub.stop(); await mailer.stop(); await db.stop(); fs.rmSync(tmp, { recursive: true, force: true }); },
   };
 }
 
@@ -113,6 +133,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const fixtures = path.join(ROOT, 'test', 'fixtures', 'generated');
   const vault = fs.existsSync(fixtures) ? fs.readdirSync(fixtures).filter((f) => /^IMG_10(0|1)\d\.jpg$/.test(f)).map((f) => path.join(fixtures, f)) : [];
   const s = await start({ port, vaultFixtures: vault });
-  console.log(`Ghost-Gallery dev server: ${s.url}?token=${TOKENS.eli}`);
+  console.log(`Ghost-Gallery dev server: ${s.url}  (eli's hand-over: ${s.url}?token=${TOKENS.eli}; logins: eli / ${PASSWORDS.eli})`);
   process.on('SIGINT', async () => { await s.stop(); process.exit(0); });
 }

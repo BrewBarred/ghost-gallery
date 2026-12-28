@@ -255,7 +255,7 @@ export function jobsDialog() {
 const stateLabel = (j) => ({ running: 'working…', queued: 'waiting', paused: 'paused', done: 'finished', 'done-errors': 'finished with problems', cancelled: 'cancelled' }[j.state] || j.state);
 
 // --- settings -----------------------------------------------------------------------------------------------------------------
-export function settingsDialog({ onClearCache } = {}) {
+export function settingsDialog({ onClearCache, accountCard = null } = {}) {
   const s = settings;
   const radio = (key, options) => h('div.seg', options.map(([v, label]) => h('label.radio', h('input', { type: 'radio', name: key, checked: s.get(key) === v, on: { change: () => s.set(key, v) } }), h('span', label))));
   const check = (key, label) => h('label.check', h('input', { type: 'checkbox', checked: !!s.get(key), on: { change: (e) => s.set(key, e.target.checked) } }), h('span', label));
@@ -269,6 +269,7 @@ export function settingsDialog({ onClearCache } = {}) {
   const mem = slider({ label: 'Memory for photos ready on screen', min: mr.min, max: mr.max, step: 16, value: s.get('memoryMB') || s.defaultMemoryMB(), format: (v) => v + ' MB', onChange: (v) => { memAuto.checked = false; s.set('memoryMB', v); } });
   memAuto.addEventListener('change', () => { s.set('memoryMB', memAuto.checked ? null : Number(mem.input.value)); if (memAuto.checked) mem.set(s.defaultMemoryMB()); });
   const body = h('div.settings',
+    accountCard ? accountCard() : null,
     h('section', h('h3', 'Saving'),
       h('p', 'When you edit a photo the change is remembered straight away; the file itself is written:'),
       radio('applyMode', [['auto', 'Automatically, a few seconds after you stop'], ['manual', 'Only when I press Apply (you\'ll be warned before leaving with unsaved changes)']]),
@@ -292,7 +293,7 @@ export function settingsDialog({ onClearCache } = {}) {
       slider({ label: 'Thumbnail size', min: 90, max: 320, step: 10, value: s.get('tileSize'), format: (v) => v + ' px', onInput: (v) => s.set('tileSize', v) })),
     h('section', h('h3', 'Privacy'),
       check('forgetFoldersOnClose', 'Forget folder access when I close the gallery (use on shared computers; you\'ll reconnect folders each visit)'),
-      h('p.muted.small', 'Your photos never leave your device, except Ghost-Vault files, which already live on the server. Settings sync to your Ghost-Hub account; folder access, cache and this device\'s limits do not.')),
+      h('p.muted.small', 'Your photos never leave your device, except Ghost-Vault files, which already live on the server. Settings are kept with your account (not for guests); folder access, cache and this device\'s limits stay in this browser.')),
     h('section', h('h3', 'About'),
       h('p', 'Ghost-Gallery ', h('span.muted', state.version || '')),
       h('p.muted.small', 'Built-in HEIC support: elheif (MIT), compiled from libheif and libde265 (LGPL-3.0) and kvazaar (BSD-3-Clause). Full notices: THIRD-PARTY-NOTICES.md in the source.')));

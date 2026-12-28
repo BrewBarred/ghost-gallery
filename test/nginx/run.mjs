@@ -155,6 +155,28 @@ try {
     for (const p of ['/sw.js', '/']) { const r = await get(G + p); assert(/no-cache/.test(r.h['cache-control'] || ''), p + ' Cache-Control: ' + r.h['cache-control']); }
   });
 
+  await check('./reset (where emailed reset links come back) serves the app page; admin.html gets the page CSP', async () => {
+    for (const p of ['/reset', '/reset?gm_verification=vt_logcheck123', '/admin.html']) {
+      const r = await get(G + p);
+      assert(r.status === 200 && /^text\/html/.test(r.h['content-type'] || ''), p + ': ' + r.status + ' ' + r.h['content-type']);
+      assert(/handover\.js/.test(r.body), p + ': the hand-over script is in the page');
+      const csp = r.h['content-security-policy'] || '';
+      assert(/script-src 'self' 'wasm-unsafe-eval'/.test(csp) && !csp.replace("'wasm-unsafe-eval'", '').includes("'unsafe-eval'"), p + ' CSP: ' + csp);
+      assert(/no-cache/.test(r.h['cache-control'] || ''), p + ' Cache-Control: ' + r.h['cache-control']);
+    }
+    const h = await get(G + '/handover.js');
+    assert(h.status === 200 && /javascript/.test(h.h['content-type'] || ''), 'handover.js: ' + h.status + ' ' + h.h['content-type']);
+  });
+
+  await check("query strings (a hand-over's token, an emailed link) never reach nginx's access log", async () => {
+    await get(G + '/?token=' + 'c'.repeat(64));
+    await get(G + '/api/health?token=' + 'd'.repeat(64));
+    await new Promise((r) => setTimeout(r, 300));
+    const log = fs.readFileSync(path.join(tmp, 'logs', 'access.log'), 'utf8');
+    assert(log.includes('/admin.html') && log.includes('/api/health'), 'requests are logged: ' + JSON.stringify(log.split('\n').slice(-6)));
+    for (const secret of ['vt_logcheck123', 'c'.repeat(64), 'd'.repeat(64), 'token=']) assert(!log.includes(secret), 'the log holds ' + secret);
+  });
+
   await check('hidden and missing files are 404', async () => {
     for (const p of ['/.git/config', '/.ghost-gallery/x', '/nope.js']) { const r = await get(G + p); assert(r.status === 404, p + ' → ' + r.status); }
   });

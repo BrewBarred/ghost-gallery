@@ -26,8 +26,11 @@ export const fmtMonth = (ms) => fmtDate(ms, { year: 'numeric', month: 'long' });
 export const fmtCount = (n) => Number(n || 0).toLocaleString();
 
 export function debounce(fn, ms) {
-  let t;
-  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  let t = null, args = [];
+  const d = (...a) => { args = a; clearTimeout(t); t = setTimeout(() => { t = null; fn(...args); }, ms); };
+  /** run a waiting call now (returns what fn returns), e.g. before signing out */
+  d.flush = () => { if (t === null) return undefined; clearTimeout(t); t = null; return fn(...args); };
+  return d;
 }
 
 /** Run at most once per ms (first call runs soon, the last call is never lost). */

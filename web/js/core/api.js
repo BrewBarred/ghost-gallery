@@ -1,47 +1,54 @@
 // Talking to the Ghost-Gallery API (relative URLs: the app lives under /gallery/ on ghost-server.nz).
-// Sign-in follows the ghost-hub SPA contract (hub-sso/spa-snippet.js): take ?token= out of the address bar, hand it to our API once,
-// then ask /api/me. The token is never stored by the page itself; the API keeps it in an HttpOnly cookie.
+// Accounts follow the account standard: the page never sees a password again after sending it, nor any token: the API keeps the
+// device's sign-in in an HttpOnly cookie. A 401 that says why (closed, password, linked) is passed to whoever listens (main.js).
 const API = './api';
 
-export class HubDown extends Error {}
-export class Blocked extends Error {}   // signed in at the hub, but switched off for the gallery on the admin portal's Users page
-
-// a 403 from the API that says the person is switched off for the gallery, as an error to show; null for any other 403
-async function blockedFrom(r) {
-  try { const b = await r.json(); return b.blocked ? new Blocked(b.error || 'Ghost-Gallery is switched off for your account.') : null; }
-  catch (e) { return null; }
+export class ApiError extends Error {
+  constructor(status, body) { super((body && body.error) || (status ? 'HTTP ' + status : "Couldn't reach the server. Check your connection and try again.")); this.status = status; this.body = body || {}; }
 }
+const listeners = new Set();
+/** fn({account:'closed'|'password'|'linked', to?, error}) when the server says this device was logged out from elsewhere */
+export const onSignedOut = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
-export async function signIn() {
-  const q = new URLSearchParams(location.search);
-  const token = q.get('token');
-  if (token) {
-    q.delete('token');
-    const rest = q.toString();
-    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
-    let s = null;
-    try {
-      s = await fetch(API + '/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
-    } catch (e) { /* /me below reports it */ }
-    if (s && s.status === 403) { const b = await blockedFrom(s); if (b) throw b; }   // not an older cookie's account instead
-  }
+async function call(method, path, body) {
   let r;
-  try { r = await fetch(API + '/me', { credentials: 'same-origin', cache: 'no-store' }); } catch (e) { throw new HubDown('The gallery server is unreachable.'); }
-  if (r.status === 401) return null;
-  if (r.status === 403) { const b = await blockedFrom(r); if (b) throw b; }
-  if (r.status === 503) throw new HubDown('Ghost-Hub is unreachable, try again shortly.');
-  if (!r.ok) throw new HubDown('Sign-in check failed (HTTP ' + r.status + ').');
-  return r.json();   // { user, vault: {linked, name}, version }
+  try {
+    r = await fetch(API + path, { method, credentials: 'same-origin', cache: 'no-store',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch (e) { throw new ApiError(0, null); }
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* not JSON */ }
+  if (!r.ok) {
+    const err = new ApiError(r.status, data);
+    if (r.status === 401 && data && ['closed', 'password', 'linked'].includes(data.account)) for (const fn of listeners) fn(data);
+    throw err;
+  }
+  return data;
 }
 
-export function hubLoginUrl() {
-  const h = location.hostname;
-  return (h === 'ghost-server.nz' || h.endsWith('.ghost-server.nz') ? 'https://ghost-server.nz' : 'http://ghost.hub') + '/login';
-}
+export const account = {
+  health: () => call('GET', '/health'),
+  who: () => call('GET', '/account'),
+  hub: () => call('GET', '/hub'),
+  hubSession: (b = {}) => call('POST', '/hub/session', b),
+  login: (username, password) => call('POST', '/login', { username, password }),
+  create: (b) => call('POST', '/accounts', b),
+  logout: () => call('POST', '/logout', {}),
+  changePassword: (current, password) => call('POST', '/account/password', { current, password }),
+  setEmail: (email, password) => call('POST', '/account/email', { email, password }),
+  link: (username, password) => call('POST', '/account/link', { username, password }),
+  answer: (id, accept, password) => call('POST', '/account/link-request', { id, accept, password }),
+  deleteData: (password) => call('POST', '/account/delete', { password }),
+  forgot: (login) => call('POST', '/forgot-password', { login }),
+  reset: (verification, password) => call('POST', '/reset-password', { verification, password }),
+  confirmEmail: (verification) => call('POST', '/email/confirm', { verification }),
+};
 
-export async function logout() {
-  await fetch(API + '/logout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
-}
+/** the admin API (admin.html): the same server code Ghost-Admin's Services page calls */
+export const adminApi = (method, path, body) => call(method, '/admin/v1' + path, body);
+
+/** where Ghost-Hub's own pages are, seen from here: ghost-server.nz outside, http://ghost.hub at home */
+export const hubBase = () => (location.hostname === 'ghost-server.nz' || location.hostname.endsWith('.ghost-server.nz') ? 'https://ghost-server.nz' : 'http://ghost.hub');
 
 async function json(r) {
   if (!r.ok) {
@@ -52,8 +59,8 @@ async function json(r) {
   return r.json();
 }
 
-export const getSettings = () => fetch(API + '/settings', { credentials: 'same-origin', cache: 'no-store' }).then(json);
-export const putSettings = (settings) => fetch(API + '/settings', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings }) }).then(json);
+export const getSettings = () => call('GET', '/settings');
+export const putSettings = (settings) => call('PUT', '/settings', { settings });
 
 const qp = (p) => encodeURIComponent(p || '');
 const post = (op, body) => fetch(`${API}/vault/${op}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(json);
