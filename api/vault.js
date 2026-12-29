@@ -2,7 +2,7 @@
 /**
  * Ghost-Vault access for Ghost-Gallery.
  *
- * A person can use their Ghost-Vault folder as a gallery source once an admin has linked it (table ghost_gallery.vault_links,
+ * A Ghost-Hub account can use its Ghost-Vault folder as a gallery source once an admin has linked it (table ghost_gallery.vault_links,
  * see deploy/mysql-setup.sql). The API container mounts the vault's user folders at VAULT_ROOT and only ever touches the one
  * folder linked to the signed-in person. Every path the browser sends is relative to that folder and is checked twice:
  * lexically (no "..", absolute paths or control characters) and after resolving symlinks (the real path must stay inside).
@@ -37,25 +37,13 @@ const MIME = {
 const within = (p, root) => p === root || p.startsWith(root + path.sep);
 const denied = (abs) => DENY.some((d) => within(abs, d));
 
-let pool = null;
-function db() {
-  if (!pool) {
-    const mysql = require('mysql2/promise');   // only needed when links live in MySQL
-    pool = mysql.createPool({
-      host: process.env.DB_HOST, user: process.env.DB_USER, database: process.env.DB_NAME || 'ghost_gallery',
-      password: fs.readFileSync(process.env.DB_PASSWORD_FILE, 'utf8').trim(), connectionLimit: 4, connectTimeout: 3000,
-    });
-  }
-  return pool;
-}
-
 async function lookup(userId) {
   if (LINKS === 'off') return null;
   if (LINKS.startsWith('file:')) {   // for development and tests: {"<user id>": "<folder under VAULT_ROOT>"}
     const map = JSON.parse(fs.readFileSync(LINKS.slice(5), 'utf8'));
     return map[String(userId)] ? { vault_path: map[String(userId)], enabled: 1 } : null;
   }
-  const [rows] = await db().query('SELECT vault_path, enabled FROM vault_links WHERE user_id = ?', [userId]);
+  const rows = await require('./db').q('SELECT vault_path, enabled FROM vault_links WHERE user_id = ?', [userId]);   // the shared pool
   return rows[0] || null;
 }
 

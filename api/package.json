@@ -1,11 +1,14 @@
 {
   "name": "ghost-gallery-api",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Ghost-Gallery API: Ghost-Hub sign-in, per-person settings, Ghost-Vault access",
   "main": "server.js",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "mysql2": "^3.11.0"
   }
 }

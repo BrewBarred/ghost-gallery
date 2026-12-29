@@ -29,7 +29,7 @@
       retries: 3
       start_period: 5s
 
-# ghost-gallery-api (Node API: sign-in via Ghost-Hub, settings under /data, Ghost-Vault access)
+# ghost-gallery-api (Node API: accounts and one Log in for Ghost-Gallery and Ghost-Hub accounts, settings, Ghost-Vault access)
   ghost-gallery-api:
     image: node:24-alpine
     container_name: ghost-gallery-api
@@ -41,9 +41,15 @@
       PORT: "8080"
       DATA_DIR: /data
       SERVICE_COOKIE: ghost_gallery                  # one cookie name per service: they all share the origin ghost-server.nz
-      HUB_VALIDATE_URL: http://ghost-hub/php/ghost-hub/ghost_hub_api.php?action=validate
+      HUB_API_URL: http://ghost-hub/php/ghost-hub/ghost_hub_api.php
       HUB_SERVICE_KEY: gallery                       # its key on the portal's Services page: people switched off there are refused
-      # Ghost-Vault links (table ghost_gallery.vault_links). The password is a FILE, never a value here.
+      PUBLIC_URL: https://ghost-server.nz/gallery    # links in emails are built from this, never from the request's Host
+      # Email (reset links, confirming addresses) through Ghost-Mailer, container to container. No key file = email is off.
+      MAILER_URL: http://ghost-mailer:8080
+      MAILER_KEY_FILE: /run/secrets/mailer-key-gallery
+      # Ghost-Hub's bell for link requests: the hub key from Ghost-Admin → Services → Ghost-Gallery → Hub key. No key file = no bell.
+      HUB_KEY_FILE: /run/secrets/hub-key-gallery
+      # Accounts, sign-ins and Ghost-Vault links live in the ghost_gallery database. The password is a FILE, never a value here.
       DB_HOST: ghost-mysql
       DB_USER: ghost_gallery
       DB_NAME: ghost_gallery
@@ -54,6 +60,8 @@
       - ./ghost-gallery/api:/app:ro
       - ./ghost-gallery/data:/data
       - /home/ghost/.ghost-secrets/db-ghost_gallery:/run/secrets/db-ghost_gallery:ro
+      - /home/ghost/.ghost-secrets/mailer-key-gallery:/run/secrets/mailer-key-gallery:ro
+      - /home/ghost/.ghost-secrets/hub-key-gallery:/run/secrets/hub-key-gallery:ro
       - /mnt/ghost-vault/users:/vault                 # read-write: the gallery edits, moves and trashes vault photos for linked people
     networks:
       - ghost-net

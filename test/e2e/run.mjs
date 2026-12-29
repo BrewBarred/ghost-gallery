@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { start, TOKENS } from '../dev-server.mjs';
+import { start, TOKENS, PASSWORDS } from '../dev-server.mjs';
+import { accountSteps } from './accounts.mjs';
 
 const require = createRequire('/opt/npm-tools/node_modules/');
 const { chromium } = require('playwright');
@@ -386,16 +387,8 @@ try {
     await page.keyboard.press('Escape');
   });
 
-  await step('switched-off account sees a notice, not the gallery', async () => {
-    const c2 = await browser.newContext();
-    try {
-      const p2 = await c2.newPage();
-      await p2.goto(server.url + '?token=' + TOKENS.kim);
-      await p2.waitForSelector('.boot >> text=switched off for your account', { timeout: 10000 });
-      assert(!p2.url().includes('token='), 'token taken out of the address bar');
-      assert(await p2.$('.boot a.btn:has-text("Back to Ghost-Hub")'), 'link back to the hub');
-    } finally { await c2.close(); }
-  });
+  // accounts: the Log in page, guests, the menu, signing out, linking, link requests, resets, the admin page (each in its own browser)
+  if (!only || only.startsWith('account') || only.startsWith('admin')) await accountSteps({ step, browser, server, TOKENS, PASSWORDS, assert, FIX, OUT });
 
   await step('nothing left unsaved by accident', async () => {
     await jobsIdle();

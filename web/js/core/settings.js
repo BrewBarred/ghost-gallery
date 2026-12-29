@@ -50,7 +50,7 @@ class Settings extends Emitter {
           for (const [k, v] of Object.entries(remote.settings)) if (!DEVICE_ONLY.has(k) && k in DEFAULTS) this.values[k] = v;
           this.updated = remote.updated;
           await this.saveLocal();
-        }
+        } else if (remote && !remote.settings && this.updated) this.pushRemote();   // a new account that kept this browser's settings
       } catch (e) { console.warn('settings sync failed', e.message); }
     }
     this.emit('change', null);
@@ -73,7 +73,7 @@ class Settings extends Emitter {
     if (!this.canSync) return;
     const out = {};
     for (const [k, v] of Object.entries(this.values)) if (!DEVICE_ONLY.has(k)) out[k] = v;
-    putSettings(out).catch((e) => console.warn('settings upload failed', e.message));
+    return putSettings(out).catch((e) => console.warn('settings upload failed', e.message));
   }, 1500);
 
   // --- limits for this device -------------------------------------------------------------------------------------

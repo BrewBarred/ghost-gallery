@@ -1,6 +1,6 @@
 // Service worker: keeps the app itself (not your photos) available offline and makes it installable.
 // Network first for the app files so updates show up straight away; the cached copy is used when offline. The API is never cached.
-const CACHE = 'ghost-gallery-app-v1';
+const CACHE = 'ghost-gallery-app-v2';
 
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -15,7 +15,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   const scope = new URL(self.registration.scope);
   if (!url.pathname.startsWith(scope.pathname) || url.pathname.startsWith(scope.pathname + 'api/')) return;
-  if (url.search.includes('token=')) return;   // never keep a sign-in URL
+  if (url.search) return;   // never keep an address with a query: a hand-over's ?token= or an emailed ?gm_verification= link
   e.respondWith((async () => {
     try {
       const res = await fetch(e.request);

@@ -89,6 +89,8 @@ whose scope includes `/srv/Docker` can read them. Remove that mount (or the scop
 ## 7. Smaller items noticed while building
 - **MySQL's data directory** is inside the vault's public tree (ghost-hub known issue 6). The gallery deny-lists `public/databases`,
   but moving the data directory out is the real fix.
-- **Hub sign-in has no rate limiting** (`ghost_hub_api.php` logs attempts but never blocks). Worth adding before the gallery brings
-  more people to it.
+- **Hub sign-in has no rate limiting** (`ghost_hub_api.php` logs attempts but never blocks). The gallery's Log in form has its own
+  limits (`docs/ACCOUNTS.md`), which are then the only brake on guessing a Ghost-Hub password through it.
 - **Admin portal `impact()`**: add the gallery's vault-link count (`docs/INSTALL.md` §8).
+- **One end-to-end step is rarely flaky**: "removing location from one photo through the Info panel" (2 of ~15 full runs). For the
+  bug-fixing round.

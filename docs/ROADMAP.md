@@ -2,10 +2,10 @@
 
 What is in this first build, and what comes next (phases from the design doc "Ghost-Gallery — App Design & Review").
 
-## Built (v0.1)
+## Built (v0.1, accounts in v0.2)
 | Area | What works |
 |---|---|
-| Sign-in | Ghost-Hub tokens (SPA contract), own `ghost_gallery` cookie, 503 when the hub is down, guest is read-only for settings |
+| Accounts (v0.2) | ghost-hub's account standard (`docs/ACCOUNTS.md`): a Log in page with one form for Ghost-Hub and Ghost-Gallery accounts, Create an account, Continue as a guest; tile hand-overs and the hub's cookie; Forgot password? and email addresses through Ghost-Mailer; linking into a Ghost-Hub account (by its person, or an admin's link request they accept) with proof; the account drop-down and Settings → Your account; each account's own library in the browser, taken off it on Sign out after a warning; the admin API for Ghost-Admin and an admin page |
 | Sources | Any number of folders (File System Access API), read-only folders in other browsers, Ghost-Vault through the API; persistent permission; overlap warning; "forget folder access on close" |
 | Views | All media (with per-gallery show/hide), folder tree per gallery (with/without subfolders), collections, smart views (recent, largest, videos, motion photos, HEIC, with location, no date, screenshots, edited-not-saved), trash |
 | Speed | Two-pass scan (names/sizes first, then dates), virtual grid with month headers, thumbnails visible-first then background, disk cache with a size slider (OPFS, LRU), viewer preloading ahead/behind with a memory slider, instant enlarged-thumbnail then sharp preview, full original when zooming in |

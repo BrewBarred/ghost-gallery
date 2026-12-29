@@ -1,7 +1,9 @@
 // Ghost-Gallery: start-up and the main screen (sidebar, top bar, grid, selection bar, status bar).
 import { h, icon, ibtn, btn, toast, modal, menu, confirmDialog, promptDialog, replaceKids } from './ui/dom.js';
-import { signIn, hubLoginUrl, HubDown, Blocked, logout } from './core/api.js';
-import { openDb } from './core/idb.js';
+import { account, onSignedOut, ApiError } from './core/api.js';
+import { openDb, closeDb } from './core/idb.js';
+import { storageFor, adopt, freshGuest, hasLibrary, wipe, note } from './core/profile.js';
+import { frontDoor, loginDialog, createDialog, resetPage, confirmEmailLink, accountButton, accountCard, linkedDialog, linkRequestDialog, separateDialog, switchDialog, signOutDialog, flash, errText, reload, leaving, showNotices } from './ui/account.js';
 import { settings } from './core/settings.js';
 import { library } from './core/library.js';
 import { loadSources, sourceList, sourceById, addLocalFolder, addPickedFiles, ensureVaultSource, removeSource, saveSource, hasFsAccess, addOpfsFolder, setPersistHandles } from './core/sources.js';
@@ -20,40 +22,220 @@ import { fmtBytes, fmtCount, debounce, throttle, downloadBlob, splitPath } from 
 import { fileOf } from './core/media.js';
 
 const app = document.getElementById('app');
-const bootMsg = (msg, extra = null) => replaceKids(app, h('div.boot', h('div.logo', icon('image')), h('h1', 'Ghost-Gallery'), h('p', msg), extra));
+const bootMsg = (msg, extra = null) => { app.classList.remove('door-mode'); app.classList.add('booting'); replaceKids(app, h('div.boot', h('div.logo', icon('image')), h('h1', 'Ghost-Gallery'), h('p', msg), extra)); };
 
 // --------------------------------------------------------------------------------------------------------------------------------
+// Start-up: the reset page, an emailed link, a tile's hand-over ("Switch to X?"), this device's own sign-in, the hub's cookie
+// (ghost-server.nz only, unless this browser signed out of that account here), and otherwise the Log in page, which also offers
+// "Continue as a guest". Then the library: each account (and guests) has its own storage in this browser (core/profile.js).
+let me = null, health = { email: false };
+// background writes that finish after the database was closed (signing out) have nowhere to go, and nothing to lose
+window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.name === 'DbClosed') e.preventDefault(); });
 async function boot() {
   applyTheme();
   if (!window.isSecureContext) {
-    const q = location.search;   // keep ?token= so the hub sign-in still works after the switch
+    const q = location.search;   // keep ?token= so the hand-over still works after the switch
     bootMsg('Ghost-Gallery needs a secure (https) address to open your folders.', h('p', h('a.btn.primary', { href: 'https://ghost-server.nz/gallery/' + q }, 'Open https://ghost-server.nz/gallery/')));
     return;
   }
-  bootMsg('Signing in…');
-  let me;
-  try { me = await signIn(); } catch (e) {
-    if (e instanceof Blocked) { bootMsg(e.message, h('p', h('a.btn.primary', { href: hubLoginUrl().replace(/\/login$/, '/') }, 'Back to Ghost-Hub'))); return; }
-    bootMsg(e instanceof HubDown ? e.message : 'Something went wrong: ' + e.message, h('p', h('button.btn.primary', { type: 'button', on: { click: () => location.reload() } }, 'Try again')));
-    return;
+  const vt = window.GM_VERIFICATION || null, handover = window.GHOST_HUB_HANDOVER || null;
+  delete window.GM_VERIFICATION; delete window.GHOST_HUB_HANDOVER;
+  health = await account.health().catch(() => ({ email: false, db: false }));
+  if (/\/reset$/.test(location.pathname)) { resetPage(app, { vt }); return; }
+  if (vt && location.hash === '#email') confirmEmailLink(vt);   // works logged out too: the link may be opened on another device
+  let sent = flash.take();
+  bootMsg('Opening…');
+  try {
+    if (handover) me = await handOver(handover);
+    if (!me) { const r = await account.who(); me = r.account ? r : null; }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401 && e.body.account && e.body.account !== 'none') sent = loggedOutNote(e.body);
+    else if (e instanceof ApiError && (e.status === 403 || e.status === 401)) sent = { text: e.message };
+    else if (e instanceof ApiError && e.status !== 0 && e.status < 500) sent = { text: e.message };
+    else { bootMsg(errText(e), h('p', h('button.btn.primary', { type: 'button', on: { click: () => reload() } }, 'Try again'))); return; }
   }
-  if (!me) { bootMsg('Sign in with your Ghost-Hub account to use the gallery.', h('p', h('a.btn.primary', { href: hubLoginUrl() }, 'Sign in at Ghost-Hub'))); return; }
-  state.user = me.user; state.vault = me.vault; state.version = me.version;
+  let hubOffered = null;
+  if (!me && !sent) {
+    const hub = await account.hub().catch(() => ({ hub: null }));
+    const hubName = hub.hub && hub.hub.username;
+    if (hubName && note.get('hubOff') !== hubName) me = await account.hubSession({}).catch(() => null);
+    if (!me && hubName) hubOffered = hubName;                 // signed out of it here: offer "Continue as eli" instead
+  }
+  let guest = false;
+  try { guest = !me && !sent && sessionStorage.getItem('gg.guest') === '1'; } catch (e) { /* none */ }
+  if (!me && !guest) {
+    const guestDetails = await hasLibrary(storageFor('guest'));
+    const r = await frontDoor(app, { hubName: hubOffered, sent, health, guestDetails });
+    if (r.me) { me = r.me; keptGuestDetails(me); } else guest = true;
+  }
+  if (me) { try { sessionStorage.removeItem('gg.guest'); } catch (e) { /* none */ } }
+  await openLibrary(sent);
+}
+
+/** a tile's hand-over: log in with it, asking first if someone else is logged in here */
+async function handOver(token) {
+  const cur = await account.who().catch(() => ({ account: null }));
+  if (cur.account) {
+    const peek = await account.hubSession({ token, peek: true });
+    if (cur.account.kind === 'hub' && peek.who.username === cur.account.username) return cur;
+    if (await switchDialog(peek.who.username, cur.account.username) !== 'switch') return cur;
+  }
+  const r = await account.hubSession({ token });
+  note.set('hubOff', null);
+  return r;
+}
+
+function loggedOutNote(body) {
+  if (body.account === 'linked') {
+    const last = note.get('last');
+    if (last && /^s\d+$/.test(last.key)) note.set('movedTo', { from: last.key, to: body.to });   // the library this browser kept for it
+    return { username: body.to, text: body.error };
+  }
+  return { text: body.error };
+}
+/** after Create an account: the guest's library goes with the new account if they kept "Start with the details in this browser" */
+function keptGuestDetails(r) {
+  if (!r || !r.guestDetails) return;
+  if (r.keepGuest) { adopt(r.account.localKey, storageFor('guest')); freshGuest(); }
+  else note.set('asked.' + r.account.localKey, true);                        // they chose to start blank: don't ask again
+}
+
+/** which storage in this browser is this account's, adopting a library that follows its person; then open everything */
+async function openLibrary(sent) {
+  const key = me ? me.account.localKey : 'guest';
+  if (me) {
+    let empty = !(await hasLibrary(storageFor(key)));
+    // linked: the library this browser kept for the Ghost-Gallery account goes with the Ghost-Hub account it went to
+    const moved = note.get('movedTo');
+    if (moved && String(moved.to).toLowerCase() === me.account.username.toLowerCase()) {
+      if (empty && moved.from !== key && await hasLibrary(storageFor(moved.from))) { adopt(key, storageFor(moved.from)); empty = false; }
+      note.set('movedTo', null);
+    }
+    if (empty && note.get('asked.' + key) !== true && await hasLibrary(storageFor('guest'))) {
+      note.set('asked.' + key, true);
+      if (await useGuestDetails()) { adopt(key, storageFor('guest')); freshGuest(); }
+    }
+  }
+  note.set('last', { key });
+  const store = storageFor(key);
+  state.user = me ? { id: me.account.localKey, username: me.account.username, first_name: me.account.username, kind: me.account.kind } : { id: 'guest', username: 'Guest', kind: 'guest' };
+  state.vault = me ? me.vault : { linked: false };
+  state.version = (me && me.version) || health.version || '';
   bootMsg('Opening your library…');
-  await openDb('ghost-gallery-u' + me.user.id);
-  await settings.load({ sync: !me.user.is_guest });
+  await openDb('ghost-gallery-' + store);
+  await settings.load({ sync: !!me });
   setPersistHandles(!settings.get('forgetFoldersOnClose'));
-  await cache.init('u' + me.user.id);
+  await cache.init(store);
   await state.load();
   await library.load();
   await loadSources();
-  if (me.vault && me.vault.linked) await ensureVaultSource(me.vault.name);
+  if (state.vault && state.vault.linked) await ensureVaultSource(state.vault.name);
   else for (const s of sourceList()) if (s.kind === 'vault') await removeSource(s.id);
   await jobs.load();
   buildShell();
   if (localStorage.getItem('ghostTest') === '1') window.__ghost = { library, state, jobs, scanner, settings, sourceList, addOpfsFolder, cache, enricher, rescan: (id) => scanner.scan(id) };
   startupScans();
   setTimeout(() => retentionSweep().catch((e) => console.warn('retention sweep', e)), 5000);
+  onSignedOut((body) => signedOutHere(body));
+  window.addEventListener('ghost-db-gone', () => {
+    if (signedOutHere.shown) return;
+    signedOutHere.shown = true;
+    modal({ title: 'Changed in another tab', className: 'acct-dialog', onClose: () => reload(),
+      body: h('p', 'Ghost-Gallery was signed out or updated in another tab. Reload this one to carry on.'), buttons: [{ label: 'Reload', kind: 'primary' }] });
+  });
+  // things the account needs to hear about now, one box at a time: notices about it first (once in each browser), then linking
+  if (me) await showNotices(me.account.notices, { openSettings: () => openSettings() });
+  const done = sent && sent.linked;
+  if (done) linkedDialog(done);
+  else if (me && me.account.linkRequest) linkRequestDialog(acctCtx());
+  else if (me && me.account.linkedTo && me.account.fresh && note.get('separateSeen.' + me.account.localKey) !== true) separateDialog(acctCtx());
+}
+
+function useGuestDetails() {
+  return new Promise((resolve) => {
+    let yes = false;
+    modal({ title: 'Use the details in this browser?', className: 'acct-dialog', onClose: () => resolve(yes),
+      body: h('div', h('p', 'This browser has folders, thumbnails and edits from using Ghost-Gallery without logging in. Use them for this account, or start blank?'),
+        h('p.muted.small', "Starting blank sets them aside: they're back for whoever uses this browser without logging in once you sign out.")),
+      buttons: [{ label: 'Start blank' }, { label: 'Use the details in this browser', kind: 'primary', onClick: () => { yes = true; } }] });
+  });
+}
+
+// --- the account in the header, Settings, signing in and out ---------------------------------------------------------------------
+function acctCtx() {
+  return {
+    me, health,
+    onLogin: () => loginFromHere(),
+    onCreate: () => createFromHere(),
+    onSignOut: () => signOut(),
+    onChanged: () => reload(),
+    wipeAndReload: async () => { await takeOffThisBrowser(); reload(); },
+    linkDone: async (r, from) => {
+      // this browser's library goes with the account; the dialog comes after the reload
+      if (!(await hasLibrary(storageFor(r.account.localKey)))) adopt(r.account.localKey, storageFor(from.localKey));
+      flash.set({ linked: { from: r.from, to: r.account.username, separate: !!r.separate } });
+      reload();
+    },
+  };
+}
+async function loginFromHere(opts = {}) {
+  const r = await loginDialog({ ...opts, health });
+  if (r) { keptGuestDetails(r); reload(); }     // (Log in → "Create one" comes back here too)
+}
+async function createFromHere() {
+  const guestDetails = !me && sourceList().some((s) => s.kind !== 'vault');
+  const r = await createDialog({ health, guestDetails });
+  if (r) { keptGuestDetails(r); reload(); }
+}
+async function takeOffThisBrowser() {
+  const store = storageFor(me ? me.account.localKey : 'guest');
+  await closeDb();
+  await wipe(store);
+}
+/** wait for background work that touches photos (saving, renaming, moving, the trash) to finish, or for the person to stop it */
+function waitForJobs() {
+  const left = () => jobs.list.filter((j) => j.type !== 'purge' && (j.state === 'running' || j.state === 'queued')).length;
+  const idle = () => !left() && !(jobs.running && jobs.running.type !== 'purge');
+  if (idle()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let stopping = false, finished = false;
+    const line = h('p', { role: 'status' });
+    const update = () => {
+      if (idle()) { finished = true; m.close('done'); return; }
+      const n = left();
+      line.textContent = stopping ? 'Stopping after the photo it\'s on…' : n === 1 ? '1 job is still working on your photos.' : `${n} jobs are still working on your photos.`;
+    };
+    const m = modal({ title: 'Finishing background work', className: 'acct-dialog',
+      onClose: () => { jobs.off('change', update); jobs.off('finished', update); resolve(finished); },
+      body: h('div', line, h('p.muted.small', "You'll be signed out once it's done. Stopping it is safe: no photo is ever left half-written, and work already done stays done.")),
+      buttons: [{ label: 'Cancel' }, { label: 'Stop it', kind: 'danger', onClick: () => { stopping = true; for (const j of jobs.active()) if (j.type !== 'purge') jobs.cancel(j.id); update(); return false; } }] });
+    jobs.on('change', update); jobs.on('finished', update);
+    update();
+  });
+}
+async function signOut() {
+  const pending = library.pendingIds().length;
+  const choice = await signOutDialog({ pendingEdits: pending });
+  if (!choice) return;
+  if (choice === 'save') await applyNow(library.pendingIds());
+  if (!(await waitForJobs())) return;
+  if (me) await settings.pushRemote.flush();               // a setting changed in the last moment still reaches the account
+  try { await account.logout(); }
+  catch (e) { if (!(await confirmDialog('Sign out anyway?', "The server isn't answering, so this device may still be logged in there. Its copy of your library still goes from this browser.", 'Sign out anyway', 'danger'))) return; }
+  if (me && me.account.kind === 'hub') note.set('hubOff', me.account.username);   // so the hub's cookie doesn't log straight back in
+  await takeOffThisBrowser();
+  try { sessionStorage.removeItem('gg.guest'); } catch (e) { /* none */ }
+  reload();
+}
+/** the server says this device was logged out from elsewhere: the library stays in the browser; log in again with a note */
+function signedOutHere(body) {
+  if (signedOutHere.shown) return;
+  signedOutHere.shown = true;
+  const n = loggedOutNote(body);
+  flash.set(n);
+  modal({ title: 'Logged out', className: 'acct-dialog', onClose: () => reload(),
+    body: h('div', h('p', body.error || 'This browser was logged out.'), h('p.muted.small', 'Your folders, thumbnails and edits are still in this browser.')),
+    buttons: [{ label: 'Log in', kind: 'primary' }] });
 }
 
 function applyTheme() {
@@ -92,7 +274,7 @@ function buildShell() {
   ui.search = h('input.search', { type: 'search', placeholder: 'Search names, size>5mb, type:heic, year:2024…', value: state.search, 'aria-label': 'Search', on: { input: debounce((e) => state.setSearch(e.target.value), 200) } });
   ui.sort = h('select.input.sort', { 'aria-label': 'Sort by', on: { change: (e) => { settings.set('sortKey', e.target.value); state.recompute(true); renderList(false); } } },
     [['taken', 'Date taken'], ['modified', 'Date modified'], ['name', 'Name'], ['size', 'Size'], ['type', 'Type'], ['folder', 'Folder']].map(([v, l]) => h('option', { value: v, selected: settings.get('sortKey') === v }, l)));
-  ui.sortDir = ibtn('sort', 'Reverse order', () => { settings.set('sortDir', settings.get('sortDir') === 'asc' ? 'desc' : 'asc'); state.recompute(true); renderList(false); });
+  ui.sortDir = ibtn('sort', 'Reverse order', () => { settings.set('sortDir', settings.get('sortDir') === 'asc' ? 'desc' : 'asc'); state.recompute(true); renderList(false); }, 'sort-dir');
   ui.jobsBtn = h('button.jobs-btn', { type: 'button', title: 'Background work', on: { click: () => jobsDialog() } }, icon('refresh'), h('span', ''));
   ui.title = h('div.view-title');
   ui.viewActions = h('div.view-actions');
@@ -102,17 +284,20 @@ function buildShell() {
   ui.status = h('footer.statusbar');
   ui.empty = h('div.empty', { hidden: true });
   ui.trash = h('div.trash-view', { hidden: true });
-  const userBtn = h('button.user-btn', { type: 'button', on: { click: (e) => userMenu(e.currentTarget) } }, icon('user'), h('span', state.user.first_name || state.user.username));
+  const userBtn = accountButton({ ...acctCtx(), pages: [
+    { label: 'All photos', icon: 'image', onClick: () => { document.body.classList.remove('rail-open'); state.setView({ mode: 'all' }); } },
+    { label: 'Settings', icon: 'gear', onClick: () => openSettings() },
+  ] });
   const top = h('header.topbar',
     ibtn('menu', 'Show or hide the sidebar', () => document.body.classList.toggle('rail-open'), 'rail-toggle'),
     h('div.brand', icon('image'), h('span', 'Ghost-Gallery')),
     h('div.searchbox', icon('search'), ui.search),
     h('div.top-actions', ui.sort, ui.sortDir,
       ibtn('select', 'Select', () => { state.selectMode = !state.selectMode; if (!state.selectMode) state.clearSelection(); renderSelbar(); }),
-      ui.jobsBtn, ibtn('gear', 'Settings', () => settingsDialog({ onClearCache: () => grid.refresh() })), userBtn));
+      ui.jobsBtn, ibtn('gear', 'Settings', () => openSettings()), userBtn));
   const main = h('main.content', ui.banner, h('div.view-head', ui.title, ui.viewActions), ui.empty, ui.trash, grid.el, ui.selbar);
   replaceKids(app, top, h('div.body', ui.rail, main), ui.status);
-  app.classList.remove('booting');
+  app.classList.remove('booting', 'door-mode');
 
   state.on('view', () => { renderRail(); renderList(false); });
   state.on('list', () => renderList(false));
@@ -143,6 +328,7 @@ function buildShell() {
   });
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
   window.addEventListener('beforeunload', (e) => {
+    if (leaving.now) return;                                   // the page is reloading itself on purpose
     const unsaved = library.pendingIds().length && settings.get('applyMode') === 'manual';
     const busy = jobs.active().some((j) => j.type !== 'purge');
     if (unsaved || busy) { e.preventDefault(); e.returnValue = ''; }
@@ -154,7 +340,7 @@ function buildShell() {
 }
 
 function globalKeys(e) {
-  if (document.querySelector('.viewer, .editor, .modal-back, .menu-back')) return;
+  if (document.querySelector('.viewer, .editor, .modal-back, .menu-back, .acct-menu')) return;
   if (e.target.closest && e.target.closest('input, textarea, select')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); state.selectAll(); }
   else if (e.key === 'Escape') { state.selectMode = false; state.clearSelection(); renderSelbar(); }
@@ -485,16 +671,17 @@ async function renderTrash() {
     ...(items.length ? items : [h('p.muted', 'The trash is empty.')]));
 }
 
-function userMenu(anchor) {
-  menu(anchor, [
-    { label: `${state.user.username}${state.user.is_guest ? ' (guest: read-only settings)' : ''}`, icon: 'user', disabled: true, onClick: () => {} },
-    { label: 'Ghost-Hub', icon: 'external', onClick: () => { location.href = hubLoginUrl().replace(/\/login$/, '/'); } },
-    { label: 'Sign out of the gallery', icon: 'close', hint: 'your hub session stays', onClick: async () => { await logout(); location.reload(); } },
-  ]);
+function openSettings() { settingsDialog({ onClearCache: () => grid.refresh(), accountCard: () => accountCard({ ...acctCtx(), saveNow }) }); }
+/** Settings → Save now: edits waiting to be written go to their photos now, and settings to the account */
+async function saveNow() {
+  const pending = library.pendingIds();
+  if (me) settings.pushRemote.flush();
+  if (pending.length) { await applyNow(pending); toast(pending.length === 1 ? 'Saving 1 edit to its photo…' : `Saving ${pending.length} edits to their photos…`); }
+  else toast('Everything is saved.', { kind: 'ok' });
 }
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator && localStorage.getItem('ghostTest') !== '1') navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
 }
 
-boot().catch((e) => { console.error(e); bootMsg('The gallery could not start: ' + e.message, h('p', h('button.btn.primary', { type: 'button', on: { click: () => location.reload() } }, 'Reload'))); });
+boot().catch((e) => { console.error(e); bootMsg('The gallery could not start: ' + e.message, h('p', h('button.btn.primary', { type: 'button', on: { click: () => reload() } }, 'Reload'))); });

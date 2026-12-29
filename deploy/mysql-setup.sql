@@ -1,12 +1,14 @@
--- Ghost-Gallery database. Run once as root (docs/INSTALL.md step 2):
+-- Ghost-Gallery database. Run once as root (docs/INSTALL.md step 3), then deploy/sql/gallery-hub.sql:
 --   docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < deploy/mysql-setup.sql
 -- Before running: replace CHANGE_ME with the password you saved in ~/.ghost-secrets/db-ghost_gallery,
 -- and check that ghost_hub.users.id is INT (run: SHOW CREATE TABLE ghost_hub.users\G). If it is INT UNSIGNED or BIGINT,
--- change the user_id column type below to match exactly, or MySQL refuses the foreign key.
+-- change the user_id column type below to match exactly, or MySQL refuses the foreign key. (The API's own tables, made when it
+-- starts, look the type up by themselves.)
 
 CREATE DATABASE IF NOT EXISTS ghost_gallery CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS 'ghost_gallery'@'%' IDENTIFIED BY 'CHANGE_ME';
-GRANT SELECT, INSERT, UPDATE, DELETE ON ghost_gallery.* TO 'ghost_gallery'@'%';
+-- CREATE, ALTER, INDEX and REFERENCES: the API makes and upgrades its own tables (accounts, sign-ins, …) when it starts.
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON ghost_gallery.* TO 'ghost_gallery'@'%';
 -- Needed to create the foreign key to ghost_hub.users. Neither grant lets the gallery read names, hashes or emails.
 GRANT SELECT (id), REFERENCES ON ghost_hub.users TO 'ghost_gallery'@'%';
 FLUSH PRIVILEGES;
