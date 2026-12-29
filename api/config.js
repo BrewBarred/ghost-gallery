@@ -15,7 +15,7 @@ if (!/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(PUBLIC_URL) || PUBLIC_URL.endsWi
 
 module.exports = {
   NAME: 'Ghost-Gallery',
-  VERSION: '0.2.0',
+  VERSION: '0.2.1',
   PORT: num(env.PORT, 8080),
   DATA_DIR: env.DATA_DIR || '/data',
   SERVICE_KEY,

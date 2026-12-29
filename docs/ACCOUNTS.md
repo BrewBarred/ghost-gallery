@@ -65,17 +65,25 @@ link (back to `./reset`). **Forgot password?** gives everyone the same answer, a
 - **The admin page** `admin.html` (`web/js/admin.js`): Ghost-Admin opens it with `?token=`; it uses the same server code. Its Users tab
   lists only Ghost-Gallery's own accounts (`?kind=service`), and says beside one when a link request is waiting or was declined.
 
-## Not built (yet)
-- **Account notices** (the standard's "Account notices"): telling a person in the gallery that an admin changed their email
-  address, and putting a link request on the hub's bell (`svc_notify`, which needs the hub key in `HUB_KEY_FILE`). Waiting for Eli's
-  decision. Link requests themselves already open by themselves in the gallery until they're answered.
-- Friends, sharing, notifications and themes: not used by the gallery.
+## Account notices (`api/notices.js`)
+- **A changed or removed email address** on a Ghost-Gallery account, by an admin or from the account itself (not someone adding their
+  first address): a box "Your email address was changed" (or "…removed"), with who, when and the masked address, **Open Settings**
+  and **OK**. Once in each browser: the server only lists notices (table `notices`, 90 days), the browser keeps the ids it has shown
+  (`gg.noticesSeen`), and the answer to a change carries the new notice's id so the page that made it doesn't show it. Nothing is
+  emailed to the old address. Linking takes the notices along, and the proof counts them.
+- **An admin's link request**: its own box in the gallery until it's answered, and a line on Ghost-Hub's bell for the Ghost-Hub account
+  it's for (`svc_notify`, ref `link-<account id>`, with the hub key from `HUB_KEY_FILE`). The line goes when the request is declined,
+  taken back, replaced or too old, or the account is deleted or links itself; accepted, the same line says it's linked. No hub key,
+  or the hub not answering: logged, and the request works all the same.
+
+## Not used
+Friends, sharing, the optional Notifications and themes.
 
 ## Settings (compose, `api/config.js`)
-`HUB_API_URL`, `HUB_SERVICE_KEY` (`gallery`), `HUB_REVALIDATE_SECONDS` (60), `TOKEN_TTL_DAYS` (365), `CREATE_PER_IP` (20),
+`HUB_API_URL`, `HUB_SERVICE_KEY` (`gallery`), `HUB_KEY_FILE` (the bell), `HUB_REVALIDATE_SECONDS` (60), `TOKEN_TTL_DAYS` (365), `CREATE_PER_IP` (20),
 `TRUST_PROXY` (`loopback, 10.67.67.0/24`), `PUBLIC_URL` (`https://ghost-server.nz/gallery`), `MAILER_URL`, `MAILER_KEY_FILE`,
 `FORGOT_PER_IP` (5), `EMAIL_PER_ACCOUNT` (5), and the database's `DB_*` (password through `DB_PASSWORD_FILE`).
 
 ## Tests
-`test/api/` (accounts, linking with its proof failing on purpose, email, no email, admin, vault) against a throwaway MySQL, a mock
+`test/api/` (accounts, linking with its proof failing on purpose, email, no email, notices and the bell, admin, vault) against a throwaway MySQL, a mock
 Ghost-Hub and a mock Ghost-Mailer (`test/support/`); `test/e2e/accounts.mjs` for the pages in real Chrome.

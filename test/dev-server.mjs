@@ -121,7 +121,7 @@ export async function start({ port = 8765, vaultFixtures = null, hubDown = false
   });
   await new Promise((r) => front.listen(port, '127.0.0.1', r));
   return {
-    url: `http://localhost:${port}/gallery/`, api: `http://127.0.0.1:${apiPort}`, tmp, vaultRoot, dataDir, apiLog, db, hub, mailer, users,
+    url: `http://localhost:${port}/gallery/`, api: `http://127.0.0.1:${apiPort}`, tmp, vaultRoot, dataDir, apiLog, db, hub, mailer, users, secretsDir: secrets,
     state: { get hubDown() { return hub.state.down; }, set hubDown(v) { hub.state.down = v; } },
     async restartApi() { await stopApi(); await startApi(); },
     async stop() { front.closeAllConnections && front.closeAllConnections(); front.close(); await stopApi(); await hub.stop(); await mailer.stop(); await db.stop(); fs.rmSync(tmp, { recursive: true, force: true }); },

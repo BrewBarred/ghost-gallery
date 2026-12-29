@@ -18,7 +18,9 @@ a backup drive, your Ghost-Vault folder — without uploading them anywhere. Par
   folders, trash with restore.
 - **Accounts** (ghost-hub's account standard): one Log in for Ghost-Hub accounts and Ghost-Gallery's own, Create an account,
   Continue as a guest, password resets by email through Ghost-Mailer, linking a Ghost-Gallery account into a Ghost-Hub account
-  (only by its own person), and an admin page plus the admin API for Ghost-Admin's Services page. Details: [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md).
+  (only by its own person), account notices (a changed email address; link requests on Ghost-Hub's bell), and an admin page plus the
+  admin API for Ghost-Admin's Services page. Details: [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md).
+- **One-line updates**: `sh ~/docker/ghost-gallery/deploy/update.sh` gets the newest version from GitHub and starts it ([`docs/INSTALL.md`](docs/INSTALL.md) §12).
 
 What's built and what's next: [`docs/ROADMAP.md`](docs/ROADMAP.md). Design discussion: the "Ghost-Gallery — App Design & Review" doc.
 
@@ -57,8 +59,8 @@ storage in the browser, so two people sharing a computer never see each other's 
 | `web/admin.html`, `web/js/admin.js` | The admin page (Users tab), opened from Ghost-Admin already signed in |
 | `web/js/workers/codec.worker.js` | Decoding/encoding off the main thread |
 | `web/vendor/elheif/` | The HEIC codec (libheif + libde265 + kvazaar as WebAssembly) |
-| `api/` | `server.js` (routes), `accounts.js` (one Log in, sign-ins, the re-check of Ghost-Hub accounts), `linking.js` (move, proof, link requests), `mailer.js` (resets and email addresses through Ghost-Mailer), `admin.js` (`/api/admin/v1`), `hub.js` (Ghost-Hub's API), `limits.js`, `db.js` (tables, the hub view), `config.js`, `vault.js` (vault file API with path checks) |
-| `deploy/` | nginx config, compose snippet, MySQL setup, `sql/gallery-hub.sql` (the read-only Ghost-Hub view) |
+| `api/` | `server.js` (routes), `accounts.js` (one Log in, sign-ins, the re-check of Ghost-Hub accounts), `linking.js` (move, proof, link requests), `mailer.js` (resets and email addresses through Ghost-Mailer), `notices.js` (account notices, the hub's bell), `admin.js` (`/api/admin/v1`), `hub.js` (Ghost-Hub's API), `limits.js`, `db.js` (tables, the hub view), `config.js`, `vault.js` (vault file API with path checks) |
+| `deploy/` | nginx config, compose snippet, MySQL setup, `sql/gallery-hub.sql` (the read-only Ghost-Hub view), `update.sh` (one-line updates), `make-clone.sh` (once, for a copy put there by hand), `add-key.sh` + `compose-lines.py` (the keys and their compose lines) |
 | `test/` | unit (formats), API, end-to-end (Chrome) tests and fixtures |
 
 ## Develop and test
@@ -70,6 +72,8 @@ node test/dev-server.mjs                                  # MySQL + mock Ghost-H
 node --test test/unit/*.test.mjs                          # formats: metadata edits are lossless, motion photos, HEIC
 node --test test/api/*.test.mjs                           # accounts, linking with proof, resets, the admin API, vault path safety
 node test/e2e/run.mjs                                     # real Chrome: scanning, viewer, edits on disk, undo, convert, moves, vault, accounts, the admin page
+node test/nginx/run.mjs                                   # the real deploy/nginx.conf (needs nginx-light)
+node test/deploy/run.mjs                                  # update.sh, make-clone.sh, add-key.sh with real git and a stand-in docker
 node test/nginx/run.mjs                                   # the real deploy/nginx.conf: file types, headers, the app booting through it
 ```
 No build step: the browser loads the ES modules in `web/` as they are.

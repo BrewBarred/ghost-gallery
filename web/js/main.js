@@ -3,7 +3,7 @@ import { h, icon, ibtn, btn, toast, modal, menu, confirmDialog, promptDialog, re
 import { account, onSignedOut, ApiError } from './core/api.js';
 import { openDb, closeDb } from './core/idb.js';
 import { storageFor, adopt, freshGuest, hasLibrary, wipe, note } from './core/profile.js';
-import { frontDoor, loginDialog, createDialog, resetPage, confirmEmailLink, accountButton, accountCard, linkedDialog, linkRequestDialog, separateDialog, switchDialog, signOutDialog, flash, errText, reload, leaving } from './ui/account.js';
+import { frontDoor, loginDialog, createDialog, resetPage, confirmEmailLink, accountButton, accountCard, linkedDialog, linkRequestDialog, separateDialog, switchDialog, signOutDialog, flash, errText, reload, leaving, showNotices } from './ui/account.js';
 import { settings } from './core/settings.js';
 import { library } from './core/library.js';
 import { loadSources, sourceList, sourceById, addLocalFolder, addPickedFiles, ensureVaultSource, removeSource, saveSource, hasFsAccess, addOpfsFolder, setPersistHandles } from './core/sources.js';
@@ -143,7 +143,8 @@ async function openLibrary(sent) {
     modal({ title: 'Changed in another tab', className: 'acct-dialog', onClose: () => reload(),
       body: h('p', 'Ghost-Gallery was signed out or updated in another tab. Reload this one to carry on.'), buttons: [{ label: 'Reload', kind: 'primary' }] });
   });
-  // things the account needs to hear about now
+  // things the account needs to hear about now, one box at a time: notices about it first (once in each browser), then linking
+  if (me) await showNotices(me.account.notices, { openSettings: () => openSettings() });
   const done = sent && sent.linked;
   if (done) linkedDialog(done);
   else if (me && me.account.linkRequest) linkRequestDialog(acctCtx());

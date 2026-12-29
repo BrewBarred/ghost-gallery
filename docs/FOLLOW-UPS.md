@@ -92,8 +92,5 @@ whose scope includes `/srv/Docker` can read them. Remove that mount (or the scop
 - **Hub sign-in has no rate limiting** (`ghost_hub_api.php` logs attempts but never blocks). The gallery's Log in form has its own
   limits (`docs/ACCOUNTS.md`), which are then the only brake on guessing a Ghost-Hub password through it.
 - **Admin portal `impact()`**: add the gallery's vault-link count (`docs/INSTALL.md` §8).
-- **Account notices** (ghost-hub's account standard, "Account notices"): telling a person in the gallery that an admin changed their
-  email address, and putting a link request on the hub's bell (`svc_notify`, with the hub key from Services → Ghost-Gallery → Hub key
-  in `HUB_KEY_FILE`). Waiting for Eli's decision; `api/hub.js` already has `notify` for the bell.
 - **One end-to-end step is rarely flaky**: "removing location from one photo through the Info panel" (2 of ~15 full runs). For the
   bug-fixing round.

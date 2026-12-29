@@ -459,6 +459,34 @@ export async function accountSteps({ step: runStep, browser, server, TOKENS, PAS
       noErrors(p);
     });
 
+    await step("accounts: an admin changing someone's email address is shown to them once in each browser", async () => {
+      const api = (pth, body) => fetch(server.api + '/api/admin/v1' + pth, { method: body ? 'POST' : 'GET', headers: { 'X-Session-Token': TOKENS.eli, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
+      const box = '.modal[aria-label="Your email address was changed"]';
+      const p = await open();
+      await logIn(p, 'rosa', 'rosa-password-2');
+      await inGallery(p, 'rosa');
+      const rosa = (await api('/accounts?kind=service&q=rosa')).accounts.find((x) => x.username === 'rosa');
+      await api(`/accounts/${rosa.id}`, { email: 'rosa.new@example.com' });
+      await p.reload();
+      await p.waitForSelector(box, { timeout: 15000 });
+      const text = await topModal(p);
+      for (const t of ['The admin eli changed the email address on your Ghost-Gallery account rosa to r…@example.com on ',
+        'If you forget your password, the link to reset it goes there.',
+        'Not expecting this? Put your own address back in Settings, and email us at ghost.server.nz@gmail.com.']) assert(text.includes(t), 'the box says: ' + t);
+      await shot(p, 'acct-08-email-notice');
+      await p.click('.modal-foot button:text-is("OK")');
+      await p.reload();
+      await inGallery(p, 'rosa');
+      await p.waitForTimeout(800);
+      assert(!(await p.$(box)), 'once in this browser');
+      const q = await open();                                         // another browser: told there too
+      await logIn(q, 'rosa', 'rosa-password-2');
+      await q.waitForSelector(box, { timeout: 15000 });
+      await q.click('.modal-foot button:text-is("Open Settings")');
+      await q.waitForSelector('.modal .settings .acct-card');
+      noErrors(p); noErrors(q);
+    });
+
     await step('admin page: tokens, non-admins, and the Users tab', async () => {
       const api = (pth, body) => fetch(server.api + '/api/admin/v1' + pth, { method: body ? 'POST' : 'GET', headers: { 'X-Session-Token': TOKENS.eli, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json() }));
       // not logged in, no token: the normal Log in, without the guest button

@@ -31,6 +31,12 @@ accounts (one Log in for Ghost-Hub and Ghost-Gallery accounts), settings, the ad
 9. **Vault API**: every path is checked lexically and after `realpath`; `VAULT_DENY` (default `public/databases`) is never listed or
    served. Don't loosen `api/vault.js` checks; extend `test/api/vault.test.mjs` when changing it.
 
+## Updating the server: one line (ghost-hub's "One-line updates")
+Eli updates with `sh ~/docker/ghost-gallery/deploy/update.sh`, which installs what's on `main`: run the tests, push or merge to `main`,
+check GitHub has it, then give him that line and the version it should end with (`git rev-parse --short HEAD`). Never a zip, files to
+copy or commands to type. Whatever a version needs on the server goes in `update.sh` (each step safe to repeat); a key or new compose
+lines go in `deploy/add-key.sh`, which he runs once.
+
 ## Layout
 `web/` static app (no build step) · `api/` Node API · `deploy/` nginx, compose, SQL · `docs/` install, follow-ups, roadmap · `test/`.
 Code map: `README.md`.
@@ -38,8 +44,9 @@ Code map: `README.md`.
 ## Tests (run before committing)
 ```sh
 python3 test/make-fixtures.py test/fixtures/generated   # once
-node --test test/unit/*.test.mjs && node --test test/api/*.test.mjs && node test/e2e/run.mjs && node test/nginx/run.mjs
+node --test test/unit/*.test.mjs && node --test test/api/*.test.mjs && node test/e2e/run.mjs && node test/nginx/run.mjs && node test/deploy/run.mjs
 ```
+`test/deploy/run.mjs` runs `deploy/update.sh`, `make-clone.sh` and `add-key.sh` with real git and a stand-in `docker` (needs `unzip`, PyYAML).
 The API and e2e suites start a throwaway MySQL 8 of their own (`apt-get install mysql-server-core-8.0`), a mock Ghost-Hub and a mock
 Ghost-Mailer (`test/support/`). The e2e suite drives real Chrome against `test/dev-server.mjs` (those + the real API + a Node front that
 sends the production CSP); `test/e2e/accounts.mjs` holds the account and admin-page steps.

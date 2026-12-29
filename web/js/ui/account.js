@@ -20,6 +20,12 @@ export const flash = {
  *  nothing is lost, and the browser's "Leave site?" question would only get in the way */
 export const leaving = { now: false };
 export function reload() { leaving.now = true; location.reload(); }
+/** account notices this browser has shown (the browser keeps count, not the server: ghost-hub's account standard) */
+export const seenNotices = {
+  list: () => { const v = note.get('noticesSeen'); return Array.isArray(v) ? v : []; },
+  has: (id) => seenNotices.list().includes(id),
+  add: (id) => { if (id == null || seenNotices.has(id)) return; note.set('noticesSeen', [...seenNotices.list(), id].slice(-300)); },
+};
 const errText = (e) => (e instanceof ApiError ? e.message : "Couldn't reach the server. Check your connection and try again.");
 const b = (t) => h('strong', t);                                         // bold, as text
 
@@ -217,6 +223,7 @@ export async function confirmEmailLink(vt) {
   try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* none */ }
   try {
     const r = await account.confirmEmail(vt);
+    seenNotices.add(r.notice);                                  // this page made the change: no box about it here
     modal({ title: 'Email address confirmed', className: 'acct-dialog', body: h('p', 'The address ', b(r.email), ' is on your account ', b(r.username), ' now. If you forget your password, the link to reset it goes there.'), buttons: [{ label: 'OK', kind: 'primary' }] });
   } catch (e) {
     modal({ title: "That link didn't work", className: 'acct-dialog', body: h('p', errText(e)), buttons: [{ label: 'OK', kind: 'primary' }] });
@@ -356,6 +363,7 @@ function emailDialog(ctx, remove) {
     if (!remove && !addr.value.trim()) return showErr(err, 'Type the address.'), false;
     try {
       const r = await account.setEmail(remove ? '' : addr.value.trim(), pass.value);
+      seenNotices.add(r.notice);
       if (!remove) modal({ title: 'Check your email', className: 'acct-dialog', body: h('p', r.message), buttons: [{ label: 'OK', kind: 'primary', onClick: () => ctx.onChanged() }] });
       else ctx.onChanged();
       return true;
@@ -486,6 +494,35 @@ export function signOutDialog({ pendingEdits = 0, onSave = null }) {
         pendingEdits ? h('div.door-note.warn', pendingEdits === 1 ? '1 edit isn\'t saved to its photo yet.' : `${pendingEdits} edits aren't saved to their photos yet.`, ' Save them first, or they\'re lost.') : null),
       buttons });
   });
+}
+
+
+// --- account notices: "Your email address was changed", once in each browser ------------------------------------------------------
+function noticeDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+}
+function noticeBox(n, openSettings) {
+  return new Promise((resolve) => {
+    const when = noticeDate(n.at);
+    const line = n.email
+      ? (n.by ? ['The admin ', b(n.by), ` changed the email address on your ${NAME} account `, b(n.account), ' to ', b(n.email), ' on ', when, '.']
+        : [`The email address on your ${NAME} account `, b(n.account), ' was changed to ', b(n.email), ' on ', when, '.'])
+      : (n.by ? ['The admin ', b(n.by), ` removed the email address from your ${NAME} account `, b(n.account), ' on ', when, '.']
+        : [`The email address on your ${NAME} account `, b(n.account), ' was removed on ', when, '.']);
+    let go = false;
+    modal({ title: n.email ? 'Your email address was changed' : 'Your email address was removed', className: 'acct-dialog',
+      onClose: () => { seenNotices.add(n.id); resolve(); if (go) openSettings(); },
+      body: h('div',
+        h('p', ...line),
+        n.email ? h('p', 'If you forget your password, the link to reset it goes there.') : null,
+        h('p.muted', 'Not expecting this? Put your own address back in Settings, and email us at ', h('a', { href: 'mailto:' + CONTACT }, CONTACT), '.')),
+      buttons: [{ label: 'Open Settings', onClick: () => { go = true; } }, { label: 'OK', kind: 'primary' }] });
+  });
+}
+/** the notices this browser hasn't shown yet, one box at a time (oldest first) */
+export async function showNotices(notices, { openSettings }) {
+  for (const n of notices || []) if (n.kind === 'email' && !seenNotices.has(n.id)) await noticeBox(n, openSettings);
 }
 
 export { errText };

@@ -1,9 +1,10 @@
 # Installing Ghost-Gallery at `ghost-server.nz/gallery/`
 
 **TL;DR** (≈25 minutes): check the hub loads new routes → clone into `~/docker/ghost-gallery` → install the API's dependencies →
-create the `ghost_gallery` database and the Ghost-Hub view → a Ghost-Mailer key → paste the compose snippet and start it → in the admin
+create the `ghost_gallery` database and the Ghost-Hub view → save the keys (one line) → paste the compose snippet and start it → in the admin
 portal, add the **service** (Services), its **route** (Routes), then its **tile** (Hub tiles), which picks both → make `ghost-server.nz`
-reachable at home (one DNS rewrite, if your router can't loop back) → run the checks. **Already running 0.1 (hub-only sign-in)?** §13.
+reachable at home (one DNS rewrite, if your router can't loop back) → run the checks. Updates later: one line (§12).
+**Put there by hand from a zip, or running 0.1 (hub-only sign-in)?** §13.
 
 It follows the ghost-hub service contract (`BrewBarred/ghost-hub` → `CLAUDE.md`, `docs/ADD-A-SERVICE.md`) and its account standard
 (`docs/snippets/link-service.md`): a static nginx front (`ghost-gallery`) plus a small Node API (`ghost-gallery-api`), both hardened.
@@ -23,9 +24,9 @@ Routes → the `/fetch/` row → 🗑 → Delete (it saves by itself; the hand-w
 `nginx -t` again. Don't restart `ghost-hub` while it fails.
 
 ## 1. Put the code on the server
+The server's copy is a clone of the GitHub repository, so every later update is one line (§12):
 ```sh
-cd ~/docker
-git clone git@github.com:BrewBarred/ghost-gallery.git ghost-gallery     # or: unzip ghost-gallery.zip
+cd ~/docker && git clone -c credential.helper=store https://BrewBarred@github.com/BrewBarred/ghost-gallery
 mkdir -p ghost-gallery/data && sudo chown 1000:1000 ghost-gallery/data
 chmod -R a+rX ghost-gallery/web        # nginx in the container runs as its own user: it must be able to read the app
 ```
@@ -64,16 +65,21 @@ docker exec -i ghost-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < ~/doc
 ```
 The API makes its own tables (accounts, sign-ins, linked names, link requests) when it starts.
 
-## 3b. Email: a Ghost-Mailer key (password resets, confirming addresses)
-Ghost-Gallery accounts may add an email address, only for resetting a forgotten password. The emails go through Ghost-Mailer.
-In Ghost-Mailer (`https://ghost-server.nz/mailer/`) → **Admin** → **API keys** → **New service key**: Name `Ghost-Gallery`, App address
-`https://ghost-server.nz/gallery`, **Never expires** on → copy the key (it's shown once). On the server, paste it into the file:
+## 3b. Keys: Ghost-Mailer's and the hub key
+Two keys, each a file in `~/.ghost-secrets` that only you can read:
+- **The Ghost-Mailer key**, for password resets and confirming email addresses: Ghost-Mailer (`https://ghost-server.nz/mailer/`) →
+  **Admin** → **API keys** → **New service key**: Name `Ghost-Gallery`, App address `https://ghost-server.nz/gallery`, **Never expires**
+  on → copy the key (it's shown once).
+- **The hub key**, for a line on Ghost-Hub's bell when an admin sends a link request: Ghost-Admin → **Services** → Ghost-Gallery →
+  **Hub key** (once the service is added, §5).
+
+One line asks for both (press Enter to leave one out for now), saves them, adds their lines to `docker-compose.yml` if the gallery is
+there and they aren't (keeping a copy in `~/ghost-backups`; Docker checks the new file), and starts the API again. On a first install
+run it **now**, before §4 (press Enter at the hub key: it comes from §5), so the files exist when Docker mounts them; then again after
+§5 to add the hub key, and whenever a key changes:
 ```sh
-(umask 077; nano ~/.ghost-secrets/mailer-key-gallery)
-chown 1000:1000 ~/.ghost-secrets/mailer-key-gallery; chmod 600 ~/.ghost-secrets/mailer-key-gallery
+sh ~/docker/ghost-gallery/deploy/add-key.sh
 ```
-Make the file **before** step 4 even if you leave email off for now (an empty file = email off: no email boxes, and "Forgot password?"
-only passes Ghost-Hub accounts on to the hub). If the file is missing, Docker makes a folder in its place.
 
 ## 4. Compose
 Paste `deploy/docker-compose.snippet.yml` under `services:` in `~/docker/docker-compose.yml`, then:
@@ -224,7 +230,7 @@ curl -sI $H/gallery        | head -3          # 301 -> /gallery/
 curl -sI $H/gallery/       | head -1          # 200
 curl -sI $H/gallery/       | grep -i '^content-type'                    # text/html (anything else: the page downloads as a file)
 curl -sI $H/gallery/reset  | grep -i '^content-type'                    # text/html: where emailed reset links come back
-curl -s  $H/gallery/api/health                # {"ok":true,"version":"0.2.0","email":true,"db":true}  (email:false = no key file)
+curl -s  $H/gallery/api/health                # {"ok":true,"version":"0.2.1","email":true,"db":true}  (email:false = no Ghost-Mailer key)
 curl -sI $H/gallery/js/workers/codec.worker.js | grep -i content-security   # must include 'unsafe-eval' (HEIC codec, worker only)
 # one message for a wrong name or password, whichever kind of account
 curl -s -X POST $H/gallery/api/login -H 'Content-Type: application/json' -d '{"username":"nobody-here","password":"not-a-password"}'
@@ -252,34 +258,35 @@ Then in a browser (Chrome, Edge, Opera, or Brave with `brave://flags/#file-syste
 6. **Users** → a test account → **Services** → switch Ghost-Gallery off → within a minute that person's gallery logs them out with
    "This account does not have access to Ghost-Gallery.", and their hub has no Ghost-Gallery tile. Switch it back on.
 
-## 12. Updating
+## 12. Updating: one line
 ```sh
-cd ~/docker/ghost-gallery && git pull           # or, from a new zip: cd ~/docker && unzip -o ghost-gallery.zip
-chmod -R a+rX ~/docker/ghost-gallery/web        # in case your shell's umask made new files private (403 on /gallery/)
-# only if api/package.json changed:
-docker run --rm -u 1000:1000 -v ~/docker/ghost-gallery/api:/app -w /app node:24-alpine npm ci --omit=dev
-docker restart ghost-gallery-api      # the front serves the new web/ files straight away (no restart needed)
+sh ~/docker/ghost-gallery/deploy/update.sh       # ends with: Ghost-Gallery is running, version <commit>.
 ```
-Browsers pick up the new app on the next load (the service worker fetches app files network-first).
+It gets the newest version from GitHub (`main`), runs what that version needs (the database script `deploy/sql/gallery-hub.sql` as
+MySQL root, the API's libraries when `api/package-lock.json` changed), makes the web files readable, restarts only `ghost-gallery` and
+`ghost-gallery-api`, and checks both answer. Nothing people keep is touched (`data/`, the database's rows, keys). If it ends any other
+way, it says why in plain words. Browsers pick up the new app on the next load (the service worker fetches app files network-first).
 
-## 13. Upgrading from 0.1 (hub-only sign-in) to accounts (0.2)
+## 13. Upgrading a copy that was put there by hand (a zip), and from 0.1 to accounts (0.2)
 Nothing people kept is lost: their settings move into the new tables by themselves the first time each logs in, and each browser
-keeps its folders, thumbnails and edits. In order:
-1. The code: §12 (pull or unzip, `chmod -R a+rX …/web`), **and** run its `npm ci` line (new dependency: `bcryptjs`). Don't restart yet.
-2. The view: the `gallery-hub.sql` line at the end of §3 (it also widens the `ghost_gallery` user's grants so the API can make its tables).
-3. The Ghost-Mailer key file: §3b.
-4. Compose: in `ghost-gallery-api`'s `environment:` replace the `HUB_VALIDATE_URL` line with `HUB_API_URL`, and add `PUBLIC_URL`,
-   `MAILER_URL` and `MAILER_KEY_FILE`; under `volumes:` add the `mailer-key-gallery` line. All of them are in
-   `deploy/docker-compose.snippet.yml`. Then `cd ~/docker && docker compose up -d ghost-gallery-api` (it recreates the container).
-5. The portal: Services → Ghost-Gallery → **Edit** → the two addresses in §5 → Save → **Check**.
-6. §11.
+keeps its folders, thumbnails and edits.
+1. **Make the folder a clone and update it**, once. A copy of the old folder goes to `~/ghost-backups` first; `data/`, the libraries and
+   anything git doesn't know about stay where they are; a file that was changed on the server is named (the old one is in the copy):
+   ```sh
+   d=$(mktemp -d) && git clone -q -c credential.helper=store https://BrewBarred@github.com/BrewBarred/ghost-gallery "$d/g" && sh "$d/g/deploy/make-clone.sh" "$d/g"
+   ```
+   It ends with `Ghost-Gallery is running, version <commit>.` From then on, updates are the one line in §12.
+2. **The keys**: §3b (`sh ~/docker/ghost-gallery/deploy/add-key.sh`).
+3. **The portal**: Services → Ghost-Gallery → **Edit** → the two addresses in §5 → Save → **Check**.
+4. §11.
 
 ## Troubleshooting
 | Symptom | Fix |
 |---|---|
 | The Log in page says Ghost-Hub isn't answering | Ghost-Hub accounts are checked through the hub (`ghost-web`). Ghost-Gallery accounts and guests still work. |
-| `docker logs ghost-gallery-api` asks for `deploy/sql/gallery-hub.sql` | Run it as root (§3). Until then Ghost-Hub accounts can't log in and the admin page can't check who's an admin. |
-| No email box on Create an account, and no "Add an email address" | Email is off: the key file is empty or missing (§3b). `curl -s …/gallery/api/health` shows `"email":false`. |
+| `docker logs ghost-gallery-api` asks for `deploy/sql/gallery-hub.sql` | Run §12's line (it runs that script as root), or the line at the end of §3. Until then Ghost-Hub accounts can't log in and the admin page can't check who's an admin. |
+| Ghost-Admin's **Check** says "not found" | The API is still running an older version: run §12's line (it restarts both containers). |
+| No email box on Create an account, and no "Add an email address" | Email is off: the Ghost-Mailer key is missing. Run `sh ~/docker/ghost-gallery/deploy/add-key.sh` (§3b). `curl -s …/gallery/api/health` shows `"email":false`. |
 | Reset or confirm links open the wrong address | `PUBLIC_URL` in compose (`https://ghost-server.nz/gallery`, no trailing slash). The API refuses to start with a bad one. |
 | Someone forgot the password of a Ghost-Gallery account with no email address | Ghost-Admin → Services → Ghost-Gallery → the account → set a password, or the gallery's admin page → **Set password…**. |
 | 403 Forbidden on `/gallery/` (and on `ghost.gallery`) | nginx can't read the app's files: `chmod -R a+rX ~/docker/ghost-gallery/web` (files unzipped or pulled under `umask 077` are private). |

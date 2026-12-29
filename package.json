@@ -1,6 +1,6 @@
 {
   "name": "ghost-gallery",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Ghost-Gallery: a browser photo manager that works on photos where they live",
@@ -10,6 +10,7 @@
     "test:api": "node --test test/api/*.test.mjs",
     "test:e2e": "node test/e2e/run.mjs",
     "test:nginx": "node test/nginx/run.mjs",
-    "test": "npm run test:unit && npm run test:api && npm run test:e2e && npm run test:nginx"
+    "test:deploy": "node test/deploy/run.mjs",
+    "test": "npm run test:unit && npm run test:api && npm run test:e2e && npm run test:nginx && npm run test:deploy"
   }
 }
